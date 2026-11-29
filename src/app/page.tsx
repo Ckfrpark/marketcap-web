@@ -212,6 +212,38 @@ function formatPrice(
   })}`;
 }
 
+function formatMetricValue(
+  item: RankingItem,
+  metric: RankMetricKey,
+  currency: CurrencyCode,
+  fxRates?: Record<string, number>
+): string {
+  const raw = item[metric];
+  if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) {
+    return '-';
+  }
+  const num = Number(raw);
+  if (
+    metric === 'market_cap_usd' ||
+    metric === 'earnings_usd' ||
+    metric === 'revenue_usd' ||
+    metric === 'total_assets_usd' ||
+    metric === 'net_assets_usd' ||
+    metric === 'total_liabilities_usd' ||
+    metric === 'total_debt_usd' ||
+    metric === 'total_cash_usd'
+  ) {
+    return formatCompactMoney(num, currency, fxRates);
+  }
+  if (metric === 'employees') {
+    return Math.round(num).toLocaleString();
+  }
+  if (metric === 'dividend_yield' || metric === 'operating_margin') {
+    return `${num.toFixed(2)}%`;
+  }
+  return num.toFixed(2);
+}
+
 function Sparkline({ data, positive }: { data?: number[]; positive: boolean }) {
   if (!data || data.length < 2) {
     return <span className="text-xs text-slate-500">-</span>;
@@ -302,4 +334,175 @@ export default function HomePage() {
     for (const item of snapshot?.rankings || []) {
       const code = String(item.country_code || '').trim().toUpperCase();
       if (code) {
-        counts[code] = (counts[code] ||
+        counts[code] = (counts[code] || 0) + 1;
+      }
+    }
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([code, count]) => ({
+        code,
+        count,
+        label: getCountryLabel(code),
+      }));
+  }, [snapshot]);
+
+  const filteredAndSortedItems = useMemo(() => {
+    const list = snapshot?.rankings || [];
+    const q = search.trim().toLowerCase();
+
+    const filtered = list.filter((item) => {
+      if (assetFilter !== 'ALL' && item.asset_type !== assetFilter) {
+        return false;
+      }
+      if (country !== 'ALL') {
+        const itemCountry = String(item.country_code || '').trim().toUpperCase();
+        if (itemCountry !== country) return false;
+      }
+      if (!matchCategory(item, category)) {
+        return false;
+      }
+      if (q) {
+        const nameMatch = (item.name || '').toLowerCase().includes(q);
+        const tickerMatch = (item.ticker || '').toLowerCase().includes(q);
+        const countryMatch = getCountryLabel(item.country_code).toLowerCase().includes(q);
+        if (!nameMatch && !tickerMatch && !countryMatch) return false;
+      }
+      return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      const valA = Number(a[rankBy]);
+      const valB = Number(b[rankBy]);
+      const validA = Number.isFinite(valA);
+      const validB = Number.isFinite(valB);
+      if (validA && validB) return valB - valA;
+      if (validA) return -1;
+      if (validB) return 1;
+      return (a.rank || 999999) - (b.rank || 999999);
+    });
+  }, [snapshot, assetFilter, country, category, search, rankBy]);
+
+  const activeMetric = RANK_METRICS.find((m) => m.key === rankBy) || RANK_METRICS[0];
+
+  return (
+    <main className="min-h-screen bg-[#070b14] text-slate-100">
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              Global Market Cap Rankings
+            </h1>
+            <p className="mt-1 text-xs text-slate-400 sm:text-sm">
+              기준일: {snapshot?.date || '-'} · 총 자산:{' '}
+              {(snapshot?.total_assets ?? snapshot?.rankings?.length ?? 0).toLocaleString()}개
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/fx"
+              className="rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-3 py-1.5 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-600/35"
+            >
+              FX 환율 차트
+            </Link>
+
+            {(['USD', 'KRW', 'EUR', 'JPY', 'CNY'] as CurrencyCode[]).map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCurrency(c)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  currency === c
+                    ? 'bg-indigo-600 text-white'
+                    : 'border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mb-6 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            {(
+              [
+                { key: 'ALL', label: '전체 자산' },
+                { key: 'STOCK', label: '주식 (Stocks)' },
+                { key: 'ETF', label: 'ETF' },
+                { key: 'CRYPTO', label: '암호화폐 (Crypto)' },
+              ] as { key: 'ALL' | AssetType; label: string }[]
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setAssetFilter(tab.key)}
+                className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                  assetFilter === tab.key
+                    ? 'bg-white text-slate-950'
+                    : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <select
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="ALL">By country</option>
+              {countryOptions.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.label} ({opt.count})
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+            >
+              {CATEGORY_RULES.map((rule) => (
+                <option key={rule.label} value={rule.label}>
+                  {rule.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={rankBy}
+              onChange={(e) => setRankBy(e.target.value as RankMetricKey)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+            >
+              {RANK_METRICS.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="종목명 또는 티커 검색..."
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-10 text-center text-sm text-slate-400">
+            랭킹 스냅샷을 불러오는 중입니다...
+          </div>
+        ) : errorMsg ? (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-950/30 p-6 text-sm text-rose-300">
+            {errorMsg}
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-slate-800
