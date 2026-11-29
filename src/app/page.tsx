@@ -505,4 +505,89 @@ export default function HomePage() {
             {errorMsg}
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-800
+          <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40">
+            <table className="w-full min-w-[780px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-800 bg-slate-900/90 text-xs text-slate-400">
+                  <th className="px-4 py-3 font-semibold">#</th>
+                  <th className="px-4 py-3 font-semibold">자산명</th>
+                  <th className="px-4 py-3 font-semibold">국가</th>
+                  <th className="px-4 py-3 text-right font-semibold">주가</th>
+                  <th className="px-4 py-3 text-right font-semibold">
+                    {activeMetric.label} ({currency})
+                  </th>
+                  <th className="px-4 py-3 text-right font-semibold">24H</th>
+                  <th className="px-4 py-3 text-right font-semibold">30D</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {filteredAndSortedItems.slice(0, 200).map((item, idx) => {
+                  const positive = (item.change_pct || 0) >= 0;
+                  return (
+                    <tr
+                      key={`${item.ticker}-${idx}`}
+                      onClick={() => setChartModalTarget({ ticker: item.ticker, name: item.name })}
+                      className="cursor-pointer transition hover:bg-slate-800/40"
+                    >
+                      <td className="px-4 py-3 text-xs text-slate-400">{idx + 1}</td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-white">{item.name}</div>
+                        <div className="text-xs text-slate-400">{item.ticker}</div>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-300">
+                        {getCountryLabel(item.country_code)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-medium text-slate-200">
+                        {formatPrice(item.price_usd, currency, snapshot?.fx_rates)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-white">
+                        {formatMetricValue(item, rankBy, currency, snapshot?.fx_rates)}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right text-xs font-semibold ${
+                          positive ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {`${positive ? '+' : ''}${(item.change_pct || 0).toFixed(2)}%`}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Sparkline data={item.sparkline_30d} positive={positive} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {chartModalTarget && (
+        <div
+          onClick={() => setChartModalTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl rounded-2xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-white">{chartModalTarget.name}</h2>
+                <p className="text-xs text-slate-400">{chartModalTarget.ticker}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChartModalTarget(null)}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+              >
+                닫기 (ESC)
+              </button>
+            </div>
+            <HistoryChart2000 ticker={chartModalTarget.ticker} name={chartModalTarget.name} />
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
