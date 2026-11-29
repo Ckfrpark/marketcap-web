@@ -12,7 +12,6 @@ interface RankingAsset {
 
 interface LatestSnapshot {
   date?: string;
-  fx_rates?: Record<string, number>;
   rankings?: RankingAsset[];
 }
 
@@ -23,49 +22,121 @@ interface FxPoint {
 
 type RangeKey = 'ALL' | '10Y' | '5Y' | '1Y';
 
+interface CurrencyGroupMeta {
+  currency: string;
+  label: string;
+  pair: string;
+  countries: string[];
+  fallbackRate: number;
+}
+
 const R2_BASE_URL = (
   process.env.NEXT_PUBLIC_R2_PUBLIC_URL ||
   process.env.NEXT_PUBLIC_LATEST_SNAPSHOT_URL?.replace(/\/snapshots\/rankings\/latest\.json$/, '') ||
   ''
 ).replace(/\/$/, '');
 
-// 1 USD = localPerUsd 기준 메타데이터
-const COUNTRY_TO_CURRENCY: Record<string, { currency: string; countryName: string; localPerUsd: number }> = {
-  US: { currency: 'USD', countryName: 'United States', localPerUsd: 1 },
-  KR: { currency: 'KRW', countryName: 'South Korea', localPerUsd: 1400 },
-  JP: { currency: 'JPY', countryName: 'Japan', localPerUsd: 155 },
-  CN: { currency: 'CNY', countryName: 'China', localPerUsd: 7.2 },
-  GB: { currency: 'GBP', countryName: 'United Kingdom', localPerUsd: 0.79 },
-  UK: { currency: 'GBP', countryName: 'United Kingdom', localPerUsd: 0.79 },
-  DE: { currency: 'EUR', countryName: 'Germany', localPerUsd: 0.92 },
-  FR: { currency: 'EUR', countryName: 'France', localPerUsd: 0.92 },
-  NL: { currency: 'EUR', countryName: 'Netherlands', localPerUsd: 0.92 },
-  ES: { currency: 'EUR', countryName: 'Spain', localPerUsd: 0.92 },
-  IT: { currency: 'EUR', countryName: 'Italy', localPerUsd: 0.92 },
-  IE: { currency: 'EUR', countryName: 'Ireland', localPerUsd: 0.92 },
-  FI: { currency: 'EUR', countryName: 'Finland', localPerUsd: 0.92 },
-  BE: { currency: 'EUR', countryName: 'Belgium', localPerUsd: 0.92 },
-  TH: { currency: 'THB', countryName: 'Thailand', localPerUsd: 34.0 },
-  MX: { currency: 'MXN', countryName: 'Mexico', localPerUsd: 19.65 },
-  ZA: { currency: 'ZAR', countryName: 'South Africa', localPerUsd: 17.5 },
-  IN: { currency: 'INR', countryName: 'India', localPerUsd: 84.0 },
-  TW: { currency: 'TWD', countryName: 'Taiwan', localPerUsd: 32.5 },
-  HK: { currency: 'HKD', countryName: 'Hong Kong', localPerUsd: 7.8 },
-  SG: { currency: 'SGD', countryName: 'Singapore', localPerUsd: 1.34 },
-  AU: { currency: 'AUD', countryName: 'Australia', localPerUsd: 1.53 },
-  CA: { currency: 'CAD', countryName: 'Canada', localPerUsd: 1.39 },
-  CH: { currency: 'CHF', countryName: 'Switzerland', localPerUsd: 0.88 },
-  SE: { currency: 'SEK', countryName: 'Sweden', localPerUsd: 10.6 },
-  NO: { currency: 'NOK', countryName: 'Norway', localPerUsd: 11.0 },
-  DK: { currency: 'DKK', countryName: 'Denmark', localPerUsd: 6.9 },
-  BR: { currency: 'BRL', countryName: 'Brazil', localPerUsd: 5.8 },
-  CL: { currency: 'CLP', countryName: 'Chile', localPerUsd: 970.0 },
-  SA: { currency: 'SAR', countryName: 'Saudi Arabia', localPerUsd: 3.75 },
-  IL: { currency: 'ILS', countryName: 'Israel', localPerUsd: 3.65 },
-  TR: { currency: 'TRY', countryName: 'Turkey', localPerUsd: 34.5 },
-  ID: { currency: 'IDR', countryName: 'Indonesia', localPerUsd: 15800.0 },
-  MY: { currency: 'MYR', countryName: 'Malaysia', localPerUsd: 4.45 },
-  BM: { currency: 'USD', countryName: 'Bermuda', localPerUsd: 1 },
+const COUNTRY_TO_CURRENCY: Record<string, string> = {
+  US: 'USD',
+  CN: 'CNY',
+  JP: 'JPY',
+  IN: 'INR',
+  CA: 'CAD',
+  KR: 'KRW',
+  GB: 'GBP',
+  UK: 'GBP',
+  TW: 'TWD',
+  CH: 'CHF',
+  FR: 'EUR',
+  DE: 'EUR',
+  IT: 'EUR',
+  ES: 'EUR',
+  IE: 'EUR',
+  NL: 'EUR',
+  BE: 'EUR',
+  FI: 'EUR',
+  PT: 'EUR',
+  AT: 'EUR',
+  GR: 'EUR',
+  HK: 'HKD',
+  AU: 'AUD',
+  SE: 'SEK',
+  SA: 'SAR',
+  MY: 'MYR',
+  DK: 'DKK',
+  BR: 'BRL',
+  IL: 'ILS',
+  SG: 'SGD',
+  ZA: 'ZAR',
+  TH: 'THB',
+  MX: 'MXN',
+  NO: 'NOK',
+  PL: 'PLN',
+};
+
+const COUNTRY_DISPLAY_NAMES: Record<string, string> = {
+  US: 'United States',
+  CN: 'China',
+  JP: 'Japan',
+  IN: 'India',
+  CA: 'Canada',
+  KR: 'South Korea',
+  GB: 'United Kingdom',
+  UK: 'United Kingdom',
+  TW: 'Taiwan',
+  CH: 'Switzerland',
+  FR: 'France',
+  DE: 'Germany',
+  IT: 'Italy',
+  ES: 'Spain',
+  IE: 'Ireland',
+  NL: 'Netherlands',
+  BE: 'Belgium',
+  FI: 'Finland',
+  PT: 'Portugal',
+  AT: 'Austria',
+  GR: 'Greece',
+  HK: 'Hong Kong',
+  AU: 'Australia',
+  SE: 'Sweden',
+  SA: 'Saudi Arabia',
+  MY: 'Malaysia',
+  DK: 'Denmark',
+  BR: 'Brazil',
+  IL: 'Israel',
+  SG: 'Singapore',
+  ZA: 'South Africa',
+  TH: 'Thailand',
+  MX: 'Mexico',
+  NO: 'Norway',
+  PL: 'Poland',
+};
+
+const CURRENCY_META: Record<string, { label: string; fallbackRate: number }> = {
+  USD: { label: 'United States', fallbackRate: 1.0 },
+  EUR: { label: 'Eurozone (France, Germany, Italy, Spain 등)', fallbackRate: 0.92 },
+  CNY: { label: 'China', fallbackRate: 7.2 },
+  JPY: { label: 'Japan', fallbackRate: 155.0 },
+  INR: { label: 'India', fallbackRate: 84.5 },
+  CAD: { label: 'Canada', fallbackRate: 1.4 },
+  KRW: { label: 'South Korea', fallbackRate: 1400.0 },
+  GBP: { label: 'United Kingdom', fallbackRate: 0.79 },
+  TWD: { label: 'Taiwan', fallbackRate: 32.5 },
+  CHF: { label: 'Switzerland', fallbackRate: 0.88 },
+  HKD: { label: 'Hong Kong', fallbackRate: 7.8 },
+  AUD: { label: 'Australia', fallbackRate: 1.53 },
+  SEK: { label: 'Sweden', fallbackRate: 10.8 },
+  SAR: { label: 'Saudi Arabia', fallbackRate: 3.75 },
+  MYR: { label: 'Malaysia', fallbackRate: 4.45 },
+  DKK: { label: 'Denmark', fallbackRate: 6.88 },
+  BRL: { label: 'Brazil', fallbackRate: 5.8 },
+  ILS: { label: 'Israel', fallbackRate: 3.7 },
+  SGD: { label: 'Singapore', fallbackRate: 1.34 },
+  ZAR: { label: 'South Africa', fallbackRate: 18.0 },
+  THB: { label: 'Thailand', fallbackRate: 34.0 },
+  MXN: { label: 'Mexico', fallbackRate: 19.65 },
+  NOK: { label: 'Norway', fallbackRate: 11.0 },
+  PLN: { label: 'Poland', fallbackRate: 4.0 },
 };
 
 function FxLineChart({ points }: { points: FxPoint[] }) {
@@ -79,7 +150,7 @@ function FxLineChart({ points }: { points: FxPoint[] }) {
 
   const width = 960;
   const height = 340;
-  const padLeft = 76;
+  const padLeft = 72;
   const padRight = 24;
   const padTop = 24;
   const padBottom = 42;
@@ -87,7 +158,7 @@ function FxLineChart({ points }: { points: FxPoint[] }) {
   const values = points.map((p) => p.rate);
   const minVal = Math.min(...values);
   const maxVal = Math.max(...values);
-  const span = maxVal - minVal || Math.max(maxVal * 0.05, 0.01);
+  const span = maxVal - minVal || 1;
 
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
@@ -141,7 +212,7 @@ function FxLineChart({ points }: { points: FxPoint[] }) {
               fill="#94a3b8"
               fontSize="11"
             >
-              {tick.val >= 100 ? tick.val.toFixed(0) : tick.val.toFixed(2)}
+              {tick.val >= 100 ? tick.val.toFixed(0) : tick.val.toFixed(3)}
             </text>
           </g>
         ))}
@@ -172,10 +243,10 @@ function FxLineChart({ points }: { points: FxPoint[] }) {
 
 export default function FxRatesPage() {
   const [snapshot, setSnapshot] = useState<LatestSnapshot | null>(null);
-  const [selectedCountry, setSelectedCountry] = useState<string>('KR');
+  const [selectedCurrency, setSelectedCurrency] = useState<string>('EUR');
   const [range, setRange] = useState<RangeKey>('ALL');
-  const [fxJsonSeries, setFxJsonSeries] = useState<FxPoint[] | null>(null);
-  const [isRealSeries, setIsRealSeries] = useState<boolean>(false);
+  const [fxSeries, setFxSeries] = useState<FxPoint[]>([]);
+  const [loadingSeries, setLoadingSeries] = useState<boolean>(false);
 
   useEffect(() => {
     let active = true;
@@ -191,108 +262,118 @@ export default function FxRatesPage() {
     };
   }, []);
 
-  const countryList = useMemo(() => {
-    const counts: Record<string, number> = {};
+  // 같은 통화(특히 EUR: France, Germany, Italy, Spain 등)를 쓰는 국가를 하나로 그룹핑
+  const currencyGroups = useMemo(() => {
+    const assetCountsByCurrency: Record<string, number> = {};
+    const countriesByCurrency: Record<string, Set<string>> = {};
+
     for (const row of snapshot?.rankings || []) {
-      const code = String(row.country_code || '').trim().toUpperCase();
-      if (code) counts[code] = (counts[code] || 0) + 1;
+      const rawCode = String(row.country_code || '').trim().toUpperCase();
+      if (!rawCode || rawCode === 'GLOBAL') continue;
+      const mappedCurr = COUNTRY_TO_CURRENCY[rawCode];
+      if (!mappedCurr) continue;
+
+      assetCountsByCurrency[mappedCurr] = (assetCountsByCurrency[mappedCurr] || 0) + 1;
+      if (!countriesByCurrency[mappedCurr]) {
+        countriesByCurrency[mappedCurr] = new Set<string>();
+      }
+      countriesByCurrency[mappedCurr].add(COUNTRY_DISPLAY_NAMES[rawCode] || rawCode);
     }
 
-    const mappedKeys = Object.keys(COUNTRY_TO_CURRENCY).filter((c) => c !== 'UK');
-    const allCodes = Array.from(new Set([...Object.keys(counts), ...mappedKeys]));
+    const keys = Array.from(
+      new Set([
+        ...Object.keys(CURRENCY_META),
+        ...Object.keys(assetCountsByCurrency),
+      ])
+    ).filter((curr) => curr !== 'USD');
 
-    return allCodes
-      .map((code) => {
-        const meta = COUNTRY_TO_CURRENCY[code] || {
-          currency: 'USD',
-          countryName: code,
-          localPerUsd: 1,
-        };
-        return {
-          code,
-          count: counts[code] || 0,
-          countryName: meta.countryName,
-          currency: meta.currency,
-          localPerUsd: meta.localPerUsd,
-        };
-      })
-      .sort((a, b) => b.count - a.count || a.countryName.localeCompare(b.countryName));
+    const groups: (CurrencyGroupMeta & { assetCount: number })[] = keys.map((curr) => {
+      const meta = CURRENCY_META[curr] || { label: curr, fallbackRate: 1 };
+      const countryNames = Array.from(countriesByCurrency[curr] || []);
+      return {
+        currency: curr,
+        label: curr === 'EUR' ? 'Eurozone (EUR)' : `${meta.label} (${curr})`,
+        pair: `USD/${curr}`,
+        countries: countryNames,
+        fallbackRate: meta.fallbackRate,
+        assetCount: assetCountsByCurrency[curr] || 0,
+      };
+    });
+
+    return groups.sort((a, b) => {
+      if (a.currency === 'EUR') return -1;
+      if (b.currency === 'EUR') return 1;
+      return b.assetCount - a.assetCount || a.label.localeCompare(b.label);
+    });
   }, [snapshot]);
 
-  const activeMeta = useMemo(() => {
-    const found = countryList.find((c) => c.code === selectedCountry);
-    const baseMeta = found || {
-      code: selectedCountry,
-      count: 0,
-      countryName: COUNTRY_TO_CURRENCY[selectedCountry]?.countryName || selectedCountry,
-      currency: COUNTRY_TO_CURRENCY[selectedCountry]?.currency || 'USD',
-      localPerUsd: COUNTRY_TO_CURRENCY[selectedCountry]?.localPerUsd || 1,
-    };
-
-    // snapshot.fx_rates 에 USD당 단가(usdPerUnit)가 있는 경우 1 / usdPerUnit 으로 환산
-    const snapRate = snapshot?.fx_rates?.[baseMeta.currency];
-    if (baseMeta.currency !== 'USD' && typeof snapRate === 'number' && snapRate > 0) {
-      const derivedLocalPerUsd = snapRate < 0.2 ? 1 / snapRate : snapRate;
-      return {
-        ...baseMeta,
-        localPerUsd: Number(derivedLocalPerUsd.toFixed(4)),
-      };
-    }
-    return baseMeta;
-  }, [countryList, selectedCountry, snapshot]);
+  const activeGroup = useMemo(() => {
+    return (
+      currencyGroups.find((g) => g.currency === selectedCurrency) || {
+        currency: selectedCurrency,
+        label:
+          selectedCurrency === 'EUR'
+            ? 'Eurozone (EUR)'
+            : `${CURRENCY_META[selectedCurrency]?.label || selectedCurrency} (${selectedCurrency})`,
+        pair: `USD/${selectedCurrency}`,
+        countries: [],
+        fallbackRate: CURRENCY_META[selectedCurrency]?.fallbackRate || 1,
+        assetCount: 0,
+      }
+    );
+  }, [currencyGroups, selectedCurrency]);
 
   useEffect(() => {
     let active = true;
-    setFxJsonSeries(null);
-    setIsRealSeries(false);
+    setLoadingSeries(true);
+    setFxSeries([]);
     const base = R2_BASE_URL || '';
-    if (!base) return;
 
-    fetch(`${base}/snapshots/fx/${activeMeta.currency}_2000.json?t=${Date.now()}`, {
+    fetch(`${base}/snapshots/fx/${activeGroup.currency}_2000.json?t=${Date.now()}`, {
       cache: 'no-store',
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!active || !data) return;
-        if (Array.isArray(data.series)) {
+        if (!active) return;
+        if (data && Array.isArray(data.series)) {
           const parsed = data.series
-            .filter((item: { date?: string; rate?: number }) => item.date && Number.isFinite(Number(item.rate)) && Number(item.rate) > 0)
+            .filter(
+              (item: { date?: string; rate?: number }) =>
+                item.date &&
+                String(item.date) >= '2000-01-01' &&
+                Number.isFinite(Number(item.rate)) &&
+                Number(item.rate) > 0
+            )
             .map((item: { date: string; rate: number }) => ({
               date: String(item.date),
               rate: Number(item.rate),
-            }));
-          if (parsed.length > 0) {
-            setFxJsonSeries(parsed);
-            setIsRealSeries(true);
-          }
+            }))
+            .sort((a: FxPoint, b: FxPoint) => a.date.localeCompare(b.date));
+          setFxSeries(parsed);
+        } else {
+          setFxSeries([]);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setFxSeries([]);
+      })
+      .finally(() => {
+        if (active) setLoadingSeries(false);
+      });
 
     return () => {
       active = false;
     };
-  }, [activeMeta.currency]);
-
-  const fullSeries = useMemo(() => {
-    if (fxJsonSeries && fxJsonSeries.length > 0) {
-      return fxJsonSeries.filter((p) => p.date >= '2000-01-01');
-    }
-    const snapDate = snapshot?.date || new Date().toISOString().slice(0, 10);
-    return [
-      { date: '2000-01-01', rate: activeMeta.localPerUsd },
-      { date: snapDate, rate: activeMeta.localPerUsd },
-    ];
-  }, [fxJsonSeries, activeMeta.localPerUsd, snapshot?.date]);
+  }, [activeGroup.currency]);
 
   const filteredSeries = useMemo(() => {
-    if (range === 'ALL') return fullSeries;
+    if (range === 'ALL') return fxSeries;
     const years = range === '10Y' ? 10 : range === '5Y' ? 5 : 1;
     const cutoff = new Date();
     cutoff.setUTCFullYear(cutoff.getUTCFullYear() - years);
     const cutoffStr = cutoff.toISOString().slice(0, 10);
-    return fullSeries.filter((p) => p.date >= cutoffStr);
-  }, [fullSeries, range]);
+    return fxSeries.filter((p) => p.date >= cutoffStr);
+  }, [fxSeries, range]);
 
   const latestPoint = filteredSeries[filteredSeries.length - 1];
   const firstPoint = filteredSeries[0];
@@ -315,7 +396,7 @@ export default function FxRatesPage() {
               국가별 환율 추이 (2000-01-01 ~ 현재)
             </h1>
             <p className="mt-1 text-sm text-slate-400">
-              스냅샷 등록 종목 국가 기준 통화 환율(1 USD 당 현지 통화) · 기준일 {snapshot?.date || '-'}
+              통화 기준 시계열 차트 (EUR 사용 국가는 하나의 그래프로 통합 표시)
             </p>
           </div>
 
@@ -337,48 +418,51 @@ export default function FxRatesPage() {
           </div>
         </div>
 
-        {!isRealSeries && (
-          <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-950/20 px-4 py-3 text-xs text-amber-300">
-            R2에 <code>snapshots/fx/{activeMeta.currency}_2000.json</code> 실측 시계열 파일이 아직 업로드되지 않아 현재 기준 환율({activeMeta.localPerUsd.toLocaleString()} {activeMeta.currency})로 표시 중입니다.
-          </div>
-        )}
-
         <div className="mb-6 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
           <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            표시 종목 국가 선택
+            통화 선택 (EUR 국가 통합)
           </div>
           <div className="flex flex-wrap gap-2">
-            {countryList.slice(0, 28).map((c) => {
-              const active = c.code === selectedCountry;
+            {currencyGroups.map((group) => {
+              const active = group.currency === selectedCurrency;
               return (
                 <button
-                  key={c.code}
+                  key={group.currency}
                   type="button"
-                  onClick={() => setSelectedCountry(c.code)}
+                  onClick={() => setSelectedCurrency(group.currency)}
                   className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                     active
-                      ? 'bg-white text-slate-950 font-semibold'
+                      ? 'bg-white font-semibold text-slate-950'
                       : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  {c.countryName} ({c.currency}) {c.count > 0 ? `· ${c.count}` : ''}
+                  {group.label}
+                  {group.assetCount > 0 ? ` · ${group.assetCount}` : ''}
                 </button>
               );
             })}
           </div>
+
+          {activeGroup.currency === 'EUR' && activeGroup.countries.length > 0 && (
+            <p className="mt-3 text-xs text-slate-400">
+              통합 대상 EUR 국가: {activeGroup.countries.join(', ')}
+            </p>
+          )}
         </div>
 
         <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
-            <div className="text-xs text-slate-400">선택 국가 / 통화</div>
+            <div className="text-xs text-slate-400">선택 통화 / 페어</div>
             <div className="mt-1 text-lg font-bold text-white">
-              {activeMeta.countryName} · USD/{activeMeta.currency}
+              {activeGroup.label} · {activeGroup.pair}
             </div>
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
             <div className="text-xs text-slate-400">최근 환율 ({latestPoint?.date || '-'})</div>
             <div className="mt-1 text-lg font-bold text-indigo-300">
-              {latestPoint ? `${latestPoint.rate.toLocaleString()} ${activeMeta.currency}` : '-'}
+              {latestPoint
+                ? `${latestPoint.rate.toLocaleString(undefined, { maximumFractionDigits: 4 })} ${activeGroup.currency}`
+                : '-'}
             </div>
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
@@ -393,7 +477,13 @@ export default function FxRatesPage() {
           </div>
         </div>
 
-        <FxLineChart points={filteredSeries} />
+        {loadingSeries ? (
+          <div className="flex h-80 items-center justify-center rounded-xl border border-slate-800 bg-slate-900/40 text-sm text-slate-400">
+            환율 시계열 데이터를 불러오는 중입니다...
+          </div>
+        ) : (
+          <FxLineChart points={filteredSeries} />
+        )}
       </div>
     </main>
   );
