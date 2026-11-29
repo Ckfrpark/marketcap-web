@@ -2,10 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import HistoryChart2000 from '@/components/HistoryChart2000';
 
 type AssetType = 'STOCK' | 'ETF' | 'CRYPTO';
-type CurrencyCode = 'USD' | 'KRW' | 'EUR' | 'JPY' | 'CNY';
 
 type RankMetricKey =
   | 'market_cap_usd'
@@ -54,6 +52,7 @@ interface DailySnapshot {
   total_assets: number;
   total_market_cap_usd: number;
   fx_rates?: Record<string, number>;
+  rates_per_usd?: Record<string, number>;
   rankings: RankingItem[];
 }
 
@@ -133,11 +132,106 @@ const COUNTRY_NAMES: Record<string, string> = {
   RU: 'Russia',
 };
 
+const COUNTRY_CURRENCY_MAP: Record<string, string> = {
+  US: 'USD',
+  KR: 'KRW',
+  JP: 'JPY',
+  CN: 'CNY',
+  GB: 'GBP',
+  UK: 'GBP',
+  DE: 'EUR',
+  FR: 'EUR',
+  NL: 'EUR',
+  ES: 'EUR',
+  IT: 'EUR',
+  IE: 'EUR',
+  BE: 'EUR',
+  FI: 'EUR',
+  CA: 'CAD',
+  AU: 'AUD',
+  CH: 'CHF',
+  SE: 'SEK',
+  DK: 'DKK',
+  NO: 'NOK',
+  IL: 'ILS',
+  SG: 'SGD',
+  MY: 'MYR',
+  ZA: 'ZAR',
+  CL: 'CLP',
+  TR: 'TRY',
+  BR: 'BRL',
+  TW: 'TWD',
+  HK: 'HKD',
+  SA: 'SAR',
+  ID: 'IDR',
+  MX: 'MXN',
+  TH: 'THB',
+  VN: 'VND',
+  PL: 'PLN',
+};
+
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: '$',
+  KRW: '₩',
+  EUR: '€',
+  JPY: '¥',
+  CNY: 'CN¥',
+  GBP: '£',
+  CAD: 'C$',
+  AUD: 'A$',
+  CHF: 'CHF ',
+  SEK: 'kr ',
+  DKK: 'kr ',
+  NOK: 'kr ',
+  ILS: '₪',
+  SGD: 'S$',
+  MYR: 'RM',
+  ZAR: 'R',
+  CLP: 'CLP$',
+  TRY: '₺',
+  BRL: 'R$',
+  TWD: 'NT$',
+  HKD: 'HK$',
+  SAR: 'SAR ',
+  IDR: 'Rp ',
+  MXN: 'MX$',
+  THB: '฿',
+  VND: '₫',
+  PLN: 'zł',
+};
+
 function getCountryLabel(code?: string | null): string {
   if (!code) return '-';
   const normalized = String(code).trim().toUpperCase();
   if (!normalized) return '-';
   return COUNTRY_NAMES[normalized] || normalized;
+}
+
+function getCurrencyForCountry(countryCode: string): string {
+  if (!countryCode || countryCode === 'ALL') return 'USD';
+  const normalized = countryCode.trim().toUpperCase();
+  return COUNTRY_CURRENCY_MAP[normalized] || 'USD';
+}
+
+function resolveLocalPerUsdRate(
+  currency: string,
+  snapshot?: DailySnapshot | null
+): number {
+  const code = (currency || 'USD').trim().toUpperCase();
+  if (code === 'USD') return 1;
+
+  const perUsd = Number(snapshot?.rates_per_usd?.[code]);
+  if (Number.isFinite(perUsd) && perUsd > 0) {
+    return perUsd;
+  }
+
+  // fx_rates가 "1 현지통화 = ? USD" 형태인 경우 역수 변환
+  const usdPerLocal = Number(snapshot?.fx_rates?.[code]);
+  if (Number.isFinite(usdPerLocal) && usdPerLocal > 0) {
+    return usdPerLocal < 0.25 ? 1 / usdPerLocal : usdPerLocal;
+  }
+
+  return 1;
 }
 
 function matchCategory(item: RankingItem, category: string): boolean {
@@ -153,59 +247,48 @@ function matchCategory(item: RankingItem, category: string): boolean {
 
 function formatCompactMoney(
   usdValue: number | null | undefined,
-  currency: CurrencyCode,
-  fxRates?: Record<string, number>
+  currency: string,
+  snapshot?: DailySnapshot | null
 ): string {
   if (usdValue === null || usdValue === undefined || !Number.isFinite(Number(usdValue))) {
     return '-';
   }
-  const rate = currency === 'USD' ? 1 : Number(fxRates?.[currency] || 1);
-  const converted = Number(usdValue) * (rate > 0 ? rate : 1);
+  const rate = resolveLocalPerUsdRate(currency, snapshot);
+  const converted = Number(usdValue) * rate;
   const sign = converted < 0 ? '-' : '';
   const abs = Math.abs(converted);
-  const symbolMap: Record<CurrencyCode, string> = {
-    USD: '$',
-    KRW: '₩',
-    EUR: '€',
-    JPY: '¥',
-    CNY: 'CN¥',
-  };
-  const sym = symbolMap[currency] || '$';
+  const sym = CURRENCY_SYMBOLS[currency] || `${currency} `;
 
+  if (abs >= 1e12) {
+    return `${sign}${sym}${(abs / 1e12).toFixed(2)} tril`;
+  }
   if (abs >= 1e9) {
     const billions = abs / 1e9;
     const formattedBillions =
       billions >= 100
         ? billions.toLocaleString(undefined, { maximumFractionDigits: 0 })
         : billions.toLocaleString(undefined, { maximumFractionDigits: 1 });
-    return `${sign}${sym}${formattedBillions} Billion`;
+    return `${sign}${sym}${formattedBillions} bil`;
   }
   if (abs >= 1e6) {
     const millions = abs / 1e6;
-    return `${sign}${sym}${millions.toLocaleString(undefined, { maximumFractionDigits: 1 })} Million`;
+    return `${sign}${sym}${millions.toLocaleString(undefined, { maximumFractionDigits: 1 })} mil`;
   }
   return `${sign}${sym}${abs.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 }
 
 function formatPrice(
   usdValue: number | null | undefined,
-  currency: CurrencyCode,
-  fxRates?: Record<string, number>
+  currency: string,
+  snapshot?: DailySnapshot | null
 ): string {
   if (usdValue === null || usdValue === undefined || !Number.isFinite(Number(usdValue))) {
     return '-';
   }
-  const rate = currency === 'USD' ? 1 : Number(fxRates?.[currency] || 1);
-  const converted = Number(usdValue) * (rate > 0 ? rate : 1);
-  const symbolMap: Record<CurrencyCode, string> = {
-    USD: '$',
-    KRW: '₩',
-    EUR: '€',
-    JPY: '¥',
-    CNY: 'CN¥',
-  };
-  const sym = symbolMap[currency] || '$';
-  const decimals = currency === 'KRW' || currency === 'JPY' ? 0 : 2;
+  const rate = resolveLocalPerUsdRate(currency, snapshot);
+  const converted = Number(usdValue) * rate;
+  const sym = CURRENCY_SYMBOLS[currency] || `${currency} `;
+  const decimals = currency === 'KRW' || currency === 'JPY' || currency === 'IDR' || currency === 'VND' ? 0 : 2;
   return `${sym}${converted.toLocaleString(undefined, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
@@ -215,8 +298,8 @@ function formatPrice(
 function formatMetricValue(
   item: RankingItem,
   metric: RankMetricKey,
-  currency: CurrencyCode,
-  fxRates?: Record<string, number>
+  currency: string,
+  snapshot?: DailySnapshot | null
 ): string {
   const raw = item[metric];
   if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) {
@@ -233,7 +316,7 @@ function formatMetricValue(
     metric === 'total_debt_usd' ||
     metric === 'total_cash_usd'
   ) {
-    return formatCompactMoney(num, currency, fxRates);
+    return formatCompactMoney(num, currency, snapshot);
   }
   if (metric === 'employees') {
     return Math.round(num).toLocaleString();
@@ -280,13 +363,13 @@ export default function HomePage() {
   const [snapshot, setSnapshot] = useState<DailySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
-  const [currency, setCurrency] = useState<CurrencyCode>('USD');
+  const [currency, setCurrency] = useState<string>('USD');
   const [assetFilter, setAssetFilter] = useState<'ALL' | AssetType>('ALL');
   const [rankBy, setRankBy] = useState<RankMetricKey>('market_cap_usd');
   const [category, setCategory] = useState<string>('All Categories');
   const [country, setCountry] = useState<string>('ALL');
   const [search, setSearch] = useState<string>('');
-  const [chartModalTarget, setChartModalTarget] = useState<{ ticker: string; name: string } | null>(null);
+  const [selectedItem, setSelectedItem] = useState<RankingItem | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -321,13 +404,34 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (!chartModalTarget) return;
+    if (!selectedItem) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setChartModalTarget(null);
+      if (e.key === 'Escape') setSelectedItem(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [chartModalTarget]);
+  }, [selectedItem]);
+
+  const handleCountryChange = (nextCountry: string) => {
+    setCountry(nextCountry);
+    if (nextCountry === 'ALL') {
+      setCurrency('USD');
+      return;
+    }
+    const localCurr = getCurrencyForCountry(nextCountry);
+    if (currency !== 'USD' && currency !== localCurr) {
+      setCurrency('USD');
+    }
+  };
+
+  // 평상시(ALL): ['USD']만 노출
+  // 특정 국가 선택 시: ['USD', 해당 국가 통화]만 노출
+  const availableCurrencies = useMemo(() => {
+    if (country === 'ALL') return ['USD'];
+    const countryCurr = getCurrencyForCountry(country);
+    if (!countryCurr || countryCurr === 'USD') return ['USD'];
+    return ['USD', countryCurr];
+  }, [country]);
 
   const countryOptions = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -399,14 +503,7 @@ export default function HomePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/fx"
-              className="rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-3 py-1.5 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-600/35"
-            >
-              FX 환율 차트
-            </Link>
-
-            {(['USD', 'KRW', 'EUR', 'JPY', 'CNY'] as CurrencyCode[]).map((c) => (
+            {availableCurrencies.map((c) => (
               <button
                 key={c}
                 type="button"
@@ -420,6 +517,13 @@ export default function HomePage() {
                 {c}
               </button>
             ))}
+
+            <Link
+              href="/fx"
+              className="rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-3 py-1.5 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-600/35"
+            >
+              환율차트
+            </Link>
           </div>
         </div>
 
@@ -451,7 +555,7 @@ export default function HomePage() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <select
               value={country}
-              onChange={(e) => setCountry(e.target.value)}
+              onChange={(e) => handleCountryChange(e.target.value)}
               className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
             >
               <option value="ALL">By country</option>
@@ -526,7 +630,7 @@ export default function HomePage() {
                   return (
                     <tr
                       key={`${item.ticker}-${idx}`}
-                      onClick={() => setChartModalTarget({ ticker: item.ticker, name: item.name })}
+                      onClick={() => setSelectedItem(item)}
                       className="cursor-pointer transition hover:bg-slate-800/40"
                     >
                       <td className="px-4 py-3 text-xs text-slate-400">{idx + 1}</td>
@@ -538,10 +642,10 @@ export default function HomePage() {
                         {getCountryLabel(item.country_code)}
                       </td>
                       <td className="px-4 py-3 text-right font-medium text-slate-200">
-                        {formatPrice(item.price_usd, currency, snapshot?.fx_rates)}
+                        {formatPrice(item.price_usd, currency, snapshot)}
                       </td>
                       <td className="px-4 py-3 text-right font-bold text-white">
-                        {formatMetricValue(item, rankBy, currency, snapshot?.fx_rates)}
+                        {formatMetricValue(item, rankBy, currency, snapshot)}
                       </td>
                       <td
                         className={`px-4 py-3 text-right text-xs font-semibold ${
@@ -562,29 +666,45 @@ export default function HomePage() {
         )}
       </div>
 
-      {chartModalTarget && (
+      {selectedItem && (
         <div
-          onClick={() => setChartModalTarget(null)}
+          onClick={() => setSelectedItem(null)}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-4xl rounded-2xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl"
+            className="w-full max-w-xl rounded-2xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl"
           >
             <div className="mb-4 flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-bold text-white">{chartModalTarget.name}</h2>
-                <p className="text-xs text-slate-400">{chartModalTarget.ticker}</p>
+                <h2 className="text-lg font-bold text-white">{selectedItem.name}</h2>
+                <p className="text-xs text-slate-400">
+                  {selectedItem.ticker} · {getCountryLabel(selectedItem.country_code)}
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setChartModalTarget(null)}
+                onClick={() => setSelectedItem(null)}
                 className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
               >
                 닫기 (ESC)
               </button>
             </div>
-            <HistoryChart2000 ticker={chartModalTarget.ticker} name={chartModalTarget.name} />
+
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                <div className="text-xs text-slate-400">주가 ({currency})</div>
+                <div className="mt-1 font-semibold text-white">
+                  {formatPrice(selectedItem.price_usd, currency, snapshot)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                <div className="text-xs text-slate-400">시가총액 ({currency})</div>
+                <div className="mt-1 font-semibold text-white">
+                  {formatCompactMoney(selectedItem.market_cap_usd, currency, snapshot)}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
