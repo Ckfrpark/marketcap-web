@@ -130,6 +130,20 @@ const COUNTRY_NAMES: Record<string, string> = {
   VN: 'Vietnam',
   PL: 'Poland',
   RU: 'Russia',
+  GR: 'Greece',
+  AT: 'Austria',
+  KY: 'Cayman Islands',
+  PT: 'Portugal',
+  LU: 'Luxembourg',
+  CZ: 'Czech Republic',
+  HU: 'Hungary',
+  RO: 'Romania',
+  PH: 'Philippines',
+  CO: 'Colombia',
+  PE: 'Peru',
+  AR: 'Argentina',
+  QA: 'Qatar',
+  KW: 'Kuwait',
 };
 
 const COUNTRY_CURRENCY_MAP: Record<string, string> = {
@@ -147,6 +161,10 @@ const COUNTRY_CURRENCY_MAP: Record<string, string> = {
   IE: 'EUR',
   BE: 'EUR',
   FI: 'EUR',
+  GR: 'EUR',
+  AT: 'EUR',
+  PT: 'EUR',
+  LU: 'EUR',
   CA: 'CAD',
   AU: 'AUD',
   CH: 'CHF',
@@ -168,6 +186,7 @@ const COUNTRY_CURRENCY_MAP: Record<string, string> = {
   TH: 'THB',
   VN: 'VND',
   PL: 'PLN',
+  KY: 'KYD',
 };
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
@@ -198,6 +217,7 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   THB: '฿',
   VND: '₫',
   PLN: 'zł',
+  KYD: 'CI$',
 };
 
 function getCountryLabel(code?: string | null): string {
