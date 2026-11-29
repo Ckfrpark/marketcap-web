@@ -225,7 +225,6 @@ function resolveLocalPerUsdRate(
     return perUsd;
   }
 
-  // fx_rates가 "1 현지통화 = ? USD" 형태인 경우 역수 변환
   const usdPerLocal = Number(snapshot?.fx_rates?.[code]);
   if (Number.isFinite(usdPerLocal) && usdPerLocal > 0) {
     return usdPerLocal < 0.25 ? 1 / usdPerLocal : usdPerLocal;
@@ -243,6 +242,24 @@ function matchCategory(item: RankingItem, category: string): boolean {
   }
   const haystack = `${item.sector || ''} ${item.industry || ''} ${item.name || ''} ${item.ticker || ''}`.toLowerCase();
   return rule.keywords.some((kw) => haystack.includes(kw.toLowerCase()));
+}
+
+function formatBillionsTotal(
+  usdValue: number | null | undefined,
+  currency: string,
+  snapshot?: DailySnapshot | null
+): string {
+  if (usdValue === null || usdValue === undefined || !Number.isFinite(Number(usdValue))) {
+    return '-';
+  }
+  const rate = resolveLocalPerUsdRate(currency, snapshot);
+  const converted = Number(usdValue) * rate;
+  const billions = converted / 1e9;
+  const sym = CURRENCY_SYMBOLS[currency] || `${currency} `;
+  return `${sym}${billions.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} bil`;
 }
 
 function formatCompactMoney(
@@ -424,8 +441,6 @@ export default function HomePage() {
     }
   };
 
-  // 평상시(ALL): ['USD']만 노출
-  // 특정 국가 선택 시: ['USD', 해당 국가 통화]만 노출
   const availableCurrencies = useMemo(() => {
     if (country === 'ALL') return ['USD'];
     const countryCurr = getCurrencyForCountry(country);
@@ -486,20 +501,52 @@ export default function HomePage() {
     });
   }, [snapshot, assetFilter, country, category, search, rankBy]);
 
+  const totalAssetsCount = snapshot?.total_assets ?? snapshot?.rankings?.length ?? 0;
+
+  const filteredMarketCapUsd = useMemo(() => {
+    const isUnfiltered =
+      assetFilter === 'ALL' &&
+      country === 'ALL' &&
+      category === 'All Categories' &&
+      !search.trim();
+
+    if (
+      isUnfiltered &&
+      typeof snapshot?.total_market_cap_usd === 'number' &&
+      Number.isFinite(snapshot.total_market_cap_usd) &&
+      snapshot.total_market_cap_usd > 0
+    ) {
+      return snapshot.total_market_cap_usd;
+    }
+
+    return filteredAndSortedItems.reduce((acc, item) => {
+      const cap = Number(item.market_cap_usd);
+      return Number.isFinite(cap) && cap > 0 ? acc + cap : acc;
+    }, 0);
+  }, [snapshot, filteredAndSortedItems, assetFilter, country, category, search]);
+
   const activeMetric = RANK_METRICS.find((m) => m.key === rankBy) || RANK_METRICS[0];
 
   return (
     <main className="min-h-screen bg-[#070b14] text-slate-100">
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <div>
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-[280px] flex-1">
             <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
               Global Market Cap Rankings
             </h1>
-            <p className="mt-1 text-xs text-slate-400 sm:text-sm">
-              기준일: {snapshot?.date || '-'} · 총 자산:{' '}
-              {(snapshot?.total_assets ?? snapshot?.rankings?.length ?? 0).toLocaleString()}개
-            </p>
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400 sm:text-sm">
+              <p>
+                기준일: {snapshot?.date || '-'} · 총 자산:{' '}
+                {totalAssetsCount.toLocaleString()}개
+              </p>
+              <p className="font-semibold text-indigo-300">
+                자산총액 합계:{' '}
+                <span className="text-white">
+                  {formatBillionsTotal(filteredMarketCapUsd, currency, snapshot)}
+                </span>
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
