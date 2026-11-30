@@ -63,13 +63,13 @@ interface DailySnapshot {
   rankings: RankingItem[];
 }
 
+const PAGE_SIZE = 200;
+
 const DEFAULT_R2_BASE_URL =
   'https://pub-abab619513474306a997568b43202499.r2.dev';
 
 const R2_BASE_URL = (
-  process.env.NEXT_PUBLIC_R2_BASE_URL ||
-  process.env.NEXT_PUBLIC_R2_PUBLIC_URL ||
-  DEFAULT_R2_BASE_URL
+  process.env.NEXT_PUBLIC_R2_BASE_URL || DEFAULT_R2_BASE_URL
 ).replace(/\/+$/, '');
 
 const CURRENCY_BUTTONS: CurrencyCode[] = ['USD', 'KRW', 'EUR', 'JPY', 'CNY'];
@@ -311,6 +311,7 @@ export default function HomePage() {
   const [category, setCategory] = useState<string>('All Categories');
   const [country, setCountry] = useState<string>('ALL');
   const [search, setSearch] = useState<string>('');
+  const [pageIndex, setPageIndex] = useState<number>(0);
   const [chartModalTarget, setChartModalTarget] = useState<{
     ticker: string;
     name: string;
@@ -320,6 +321,10 @@ export default function HomePage() {
     () => RANK_METRICS.find((m) => m.key === rankBy) || RANK_METRICS[0],
     [rankBy]
   );
+
+  useEffect(() => {
+    setPageIndex(0);
+  }, [assetFilter, country, category, search, rankBy]);
 
   useEffect(() => {
     let active = true;
@@ -421,6 +426,15 @@ export default function HomePage() {
     });
   }, [snapshot, assetFilter, country, category, search, rankBy]);
 
+  const totalCount = filteredAndSortedItems.length;
+  const startOffset = pageIndex * PAGE_SIZE;
+  const pagedItems = useMemo(
+    () => filteredAndSortedItems.slice(startOffset, startOffset + PAGE_SIZE),
+    [filteredAndSortedItems, startOffset]
+  );
+  const hasPrev = pageIndex > 0;
+  const hasNext = startOffset + PAGE_SIZE < totalCount;
+
   const totalMarketCapDisplay = useMemo(() => {
     const sumUsd = filteredAndSortedItems.reduce(
       (acc, cur) => acc + Number(cur.market_cap_usd || 0),
@@ -428,6 +442,8 @@ export default function HomePage() {
     );
     return formatMoneyMetric(sumUsd, currency, snapshot?.fx_rates);
   }, [filteredAndSortedItems, currency, snapshot?.fx_rates]);
+
+  const colSpanCount = activeMetric.key !== 'market_cap_usd' ? 8 : 7;
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 px-4 py-6 md:px-8">
@@ -441,7 +457,7 @@ export default function HomePage() {
             </div>
             <p className="text-xs text-slate-400">
               기준일: {snapshot?.date || '-'} · 총 자산:{' '}
-              {(snapshot?.total_assets ?? filteredAndSortedItems.length).toLocaleString('en-US')}개
+              {(snapshot?.total_assets ?? totalCount).toLocaleString('en-US')}개
             </p>
           </div>
 
@@ -579,31 +595,26 @@ export default function HomePage() {
             <tbody className="divide-y divide-slate-800/70 text-sm">
               {loading ? (
                 <tr>
-                  <td
-                    colSpan={activeMetric.key !== 'market_cap_usd' ? 8 : 7}
-                    className="py-10 text-center text-slate-400"
-                  >
+                  <td colSpan={colSpanCount} className="py-10 text-center text-slate-400">
                     데이터를 불러오는 중입니다...
                   </td>
                 </tr>
-              ) : filteredAndSortedItems.length === 0 ? (
+              ) : pagedItems.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={activeMetric.key !== 'market_cap_usd' ? 8 : 7}
-                    className="py-10 text-center text-slate-400"
-                  >
+                  <td colSpan={colSpanCount} className="py-10 text-center text-slate-400">
                     조건에 맞는 자산이 없습니다.
                   </td>
                 </tr>
               ) : (
-                filteredAndSortedItems.slice(0, 200).map((item, idx) => {
+                pagedItems.map((item, idx) => {
+                  const absoluteRank = startOffset + idx + 1;
                   const pos = Number(item.change_pct || 0) >= 0;
                   return (
                     <tr
-                      key={`${item.asset_type}-${item.ticker}-${idx}`}
+                      key={`${item.asset_type}-${item.ticker}-${absoluteRank}`}
                       className="hover:bg-slate-800/40 transition"
                     >
-                      <td className="py-3.5 px-4 text-slate-400">{idx + 1}</td>
+                      <td className="py-3.5 px-4 text-slate-400">{absoluteRank}</td>
                       <td className="py-3.5 px-4">
                         <div className="font-semibold text-white">{item.name}</div>
                         <div className="text-xs text-slate-400">{item.ticker}</div>
@@ -657,6 +668,44 @@ export default function HomePage() {
             </tbody>
           </table>
         </section>
+
+        {!loading && totalCount > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <span className="text-xs text-slate-400">
+              {(startOffset + 1).toLocaleString('en-US')} –{' '}
+              {Math.min(startOffset + PAGE_SIZE, totalCount).toLocaleString('en-US')} /{' '}
+              {totalCount.toLocaleString('en-US')}개
+            </span>
+
+            <div className="flex items-center gap-2">
+              {hasPrev && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPageIndex((p) => Math.max(0, p - 1));
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-800 cursor-pointer"
+                >
+                  Prev 200
+                </button>
+              )}
+
+              {hasNext && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPageIndex((p) => p + 1);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="rounded-lg bg-indigo-600 px-5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 cursor-pointer"
+                >
+                  Next 200
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {chartModalTarget && (
