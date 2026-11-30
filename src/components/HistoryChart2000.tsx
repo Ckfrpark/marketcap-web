@@ -14,6 +14,7 @@ import {
 interface HistoryPoint {
   date: string;
   price_usd?: number | null;
+  close_price_usd?: number | null;
   shares_outstanding?: number | null;
   market_cap_usd?: number | null;
 }
@@ -21,15 +22,18 @@ interface HistoryPoint {
 interface HistoryPayload {
   ticker: string;
   name?: string;
-  data: HistoryPoint[];
+  data?: HistoryPoint[];
+  points?: HistoryPoint[];
 }
 
 type RangeKey = '1Y' | '5Y' | '10Y' | 'ALL';
 type MetricMode = 'auto' | 'market_cap_usd' | 'price_usd';
 
-const R2_BASE_URL =
+const R2_BASE_URL = (
   process.env.NEXT_PUBLIC_R2_PUBLIC_URL ||
-  'https://pub-abab619513474306a997568b43202499.r2.dev';
+  process.env.NEXT_PUBLIC_R2_BASE_URL ||
+  'https://pub-abab619513474306a997568b43202499.r2.dev'
+).replace(/\/+$/, '');
 
 const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
   { key: '1Y', label: '1년' },
@@ -66,22 +70,27 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
+  const safeTicker = encodeURIComponent(ticker.trim().toUpperCase());
+  const historyUrl = `${R2_BASE_URL}/snapshots/history/${safeTicker}.json`;
+
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError(null);
 
-    const safeTicker = encodeURIComponent(ticker.trim());
-    fetch(`${R2_BASE_URL}/snapshots/history/${safeTicker}.json`, {
-      cache: 'no-store',
-    })
+    fetch(historyUrl, { cache: 'no-store' })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<HistoryPayload>;
       })
       .then((json) => {
         if (!active) return;
-        setPoints(Array.isArray(json.data) ? json.data : []);
+        const rawList = Array.isArray(json.data)
+          ? json.data
+          : Array.isArray(json.points)
+          ? json.points
+          : [];
+        setPoints(rawList);
       })
       .catch((err: Error) => {
         if (!active) return;
@@ -94,7 +103,7 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
     return () => {
       active = false;
     };
-  }, [ticker]);
+  }, [historyUrl]);
 
   const { chartData, summary, activeMetric, fallbackNotice } = useMemo(() => {
     const cutoff = getCutoffDate(range);
@@ -112,13 +121,22 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
       .map((p) => ({ date: p.date, value: Number(p.market_cap_usd) }));
 
     const priceSeries = inRange
+      .map((p) => {
+        const rawPrice =
+          typeof p.price_usd === 'number'
+            ? p.price_usd
+            : typeof p.close_price_usd === 'number'
+            ? p.close_price_usd
+            : null;
+        return { date: p.date, price: rawPrice };
+      })
       .filter(
-        (p) =>
-          typeof p.price_usd === 'number' &&
-          Number.isFinite(p.price_usd) &&
-          p.price_usd > 0
+        (item): item is { date: string; price: number } =>
+          typeof item.price === 'number' &&
+          Number.isFinite(item.price) &&
+          item.price > 0
       )
-      .map((p) => ({ date: p.date, value: Number(p.price_usd) }));
+      .map((item) => ({ date: item.date, value: item.price }));
 
     let chosenMetric: 'market_cap_usd' | 'price_usd' = 'market_cap_usd';
     let valid = mcapSeries;
@@ -131,14 +149,14 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
       chosenMetric = 'market_cap_usd';
       valid = mcapSeries;
     } else {
-      // auto: 시총 데이터가 있으면 시총, 없으면 주가로 자동 표시
       if (mcapSeries.length > 0) {
         chosenMetric = 'market_cap_usd';
         valid = mcapSeries;
       } else if (priceSeries.length > 0) {
         chosenMetric = 'price_usd';
         valid = priceSeries;
-        notice = '시가총액(shares_outstanding) 미연동 구간이라 주가(USD) 차트로 표시 중입니다.';
+        notice =
+          '시가총액(shares_outstanding) 미연동 구간이라 주가(USD) 차트로 표시 중입니다.';
       }
     }
 
@@ -153,7 +171,8 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
 
     const firstVal = valid[0].value;
     const lastVal = valid[valid.length - 1].value;
-    const changePct = firstVal > 0 ? ((lastVal - firstVal) / firstVal) * 100 : 0;
+    const changePct =
+      firstVal > 0 ? ((lastVal - firstVal) / firstVal) * 100 : 0;
     let highVal = valid[0].value;
     let lowVal = valid[0].value;
 
@@ -163,7 +182,9 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
     }
 
     const step =
-      range === 'ALL' && valid.length > 2500 ? Math.ceil(valid.length / 2000) : 1;
+      range === 'ALL' && valid.length > 2500
+        ? Math.ceil(valid.length / 2000)
+        : 1;
     const sampled =
       step === 1
         ? valid
@@ -184,7 +205,7 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
 
   if (loading) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
+      <div className="rounded-xl border border-slate-700 bg-slate-900 p-6 text-sm text-slate-300">
         {ticker} 히스토리 차트 로딩 중...
       </div>
     );
@@ -192,8 +213,15 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
 
   if (error || chartData.length === 0 || !summary) {
     return (
-      <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-6 text-sm text-amber-700">
-        {error || `${ticker}의 선택 기간 데이터가 아직 없습니다.`}
+      <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-6 text-sm text-amber-200 space-y-2">
+        <div>
+          {error
+            ? `${ticker} 히스토리 로드 실패 (${error})`
+            : `${ticker}의 선택 기간 데이터가 아직 없습니다.`}
+        </div>
+        <div className="text-xs text-amber-300/80 break-all">
+          데이터 경로: {historyUrl} · 로드된 포인트: {points.length}개
+        </div>
       </div>
     );
   }
@@ -301,7 +329,10 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
 
       <div className="h-80 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={chartData} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
+          <AreaChart
+            data={chartData}
+            margin={{ top: 8, right: 16, left: 4, bottom: 0 }}
+          >
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
             <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={48} />
             <YAxis
