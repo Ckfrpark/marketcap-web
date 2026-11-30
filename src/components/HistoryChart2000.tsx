@@ -13,15 +13,19 @@ import {
 
 interface HistoryPoint {
   date: string;
-  price_usd?: number | null;
-  close_price_usd?: number | null;
-  shares_outstanding?: number | null;
-  market_cap_usd?: number | null;
+  price_usd?: number | string | null;
+  close_price_usd?: number | string | null;
+  shares_outstanding?: number | string | null;
+  market_cap_usd?: number | string | null;
+  revenue_usd?: number | string | null;
+  earnings_usd?: number | string | null;
 }
 
 interface HistoryPayload {
-  ticker: string;
+  ticker?: string;
   name?: string;
+  count?: number;
+  series?: HistoryPoint[];
   data?: HistoryPoint[];
   points?: HistoryPoint[];
 }
@@ -42,6 +46,12 @@ const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
   { key: 'ALL', label: '2000~현재' },
 ];
 
+function toFiniteNumber(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const num = typeof raw === 'number' ? raw : Number(String(raw).replace(/,/g, '').trim());
+  return Number.isFinite(num) ? num : null;
+}
+
 function getCutoffDate(range: RangeKey): string {
   if (range === 'ALL') return '2000-01-01';
   const now = new Date();
@@ -53,9 +63,9 @@ function getCutoffDate(range: RangeKey): string {
 function formatValueCompact(val: number, isMarketCap: boolean): string {
   if (!Number.isFinite(val)) return '-';
   if (isMarketCap) {
-    if (val >= 1e12) return `$${(val / 1e12).toFixed(2)}T`;
-    if (val >= 1e9) return `$${(val / 1e9).toFixed(1)}B`;
-    if (val >= 1e6) return `$${(val / 1e6).toFixed(1)}M`;
+    if (Math.abs(val) >= 1e12) return `$${(val / 1e12).toFixed(2)}T`;
+    if (Math.abs(val) >= 1e9) return `$${(val / 1e9).toFixed(1)}B`;
+    if (Math.abs(val) >= 1e6) return `$${(val / 1e6).toFixed(1)}M`;
   }
   return `$${val.toLocaleString('en-US', {
     minimumFractionDigits: val < 1 ? 4 : 2,
@@ -85,7 +95,9 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
       })
       .then((json) => {
         if (!active) return;
-        const rawList = Array.isArray(json.data)
+        const rawList = Array.isArray(json.series)
+          ? json.series
+          : Array.isArray(json.data)
           ? json.data
           : Array.isArray(json.points)
           ? json.points
@@ -112,31 +124,22 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
     );
 
     const mcapSeries = inRange
+      .map((p) => ({ date: p.date, value: toFiniteNumber(p.market_cap_usd) }))
       .filter(
-        (p) =>
-          typeof p.market_cap_usd === 'number' &&
-          Number.isFinite(p.market_cap_usd) &&
-          p.market_cap_usd > 0
-      )
-      .map((p) => ({ date: p.date, value: Number(p.market_cap_usd) }));
+        (item): item is { date: string; value: number } =>
+          item.value !== null && item.value > 0
+      );
 
     const priceSeries = inRange
       .map((p) => {
         const rawPrice =
-          typeof p.price_usd === 'number'
-            ? p.price_usd
-            : typeof p.close_price_usd === 'number'
-            ? p.close_price_usd
-            : null;
-        return { date: p.date, price: rawPrice };
+          toFiniteNumber(p.price_usd) ?? toFiniteNumber(p.close_price_usd);
+        return { date: p.date, value: rawPrice };
       })
       .filter(
-        (item): item is { date: string; price: number } =>
-          typeof item.price === 'number' &&
-          Number.isFinite(item.price) &&
-          item.price > 0
-      )
-      .map((item) => ({ date: item.date, value: item.price }));
+        (item): item is { date: string; value: number } =>
+          item.value !== null && item.value > 0
+      );
 
     let chosenMetric: 'market_cap_usd' | 'price_usd' = 'market_cap_usd';
     let valid = mcapSeries;
@@ -156,7 +159,7 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
         chosenMetric = 'price_usd';
         valid = priceSeries;
         notice =
-          '시가총액(shares_outstanding) 미연동 구간이라 주가(USD) 차트로 표시 중입니다.';
+          '시가총액 데이터가 없는 구간이라 주가(USD) 차트로 표시 중입니다.';
       }
     }
 
@@ -220,7 +223,7 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
             : `${ticker}의 선택 기간 데이터가 아직 없습니다.`}
         </div>
         <div className="text-xs text-amber-300/80 break-all">
-          데이터 경로: {historyUrl} · 로드된 포인트: {points.length}개
+          경로: {historyUrl} · 전체 포인트: {points.length}개
         </div>
       </div>
     );
@@ -230,7 +233,7 @@ export default function HistoryChart2000({ ticker }: { ticker: string }) {
   const isPositive = summary.changePct >= 0;
 
   return (
-    <div className="w-full rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="w-full rounded-xl border border-slate-200 bg-white p-5 text-slate-900 shadow-sm">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-xs font-medium text-slate-500">
