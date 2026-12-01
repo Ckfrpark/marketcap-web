@@ -74,6 +74,14 @@ const R2_BASE_URL = (
 
 const CURRENCY_BUTTONS: CurrencyCode[] = ['USD', 'KRW', 'EUR', 'JPY', 'CNY'];
 
+const CURRENCY_SYMBOLS: Record<CurrencyCode, string> = {
+  USD: '$',
+  KRW: '₩',
+  EUR: '€',
+  JPY: '¥',
+  CNY: 'CN¥',
+};
+
 const DEFAULT_FX_RATES: Record<CurrencyCode, number> = {
   USD: 1,
   KRW: 1350,
@@ -89,6 +97,7 @@ const COUNTRY_NAMES: Record<string, string> = {
   CN: 'China',
   TW: 'Taiwan',
   GB: 'United Kingdom',
+  UK: 'United Kingdom',
   DE: 'Germany',
   FR: 'France',
   CH: 'Switzerland',
@@ -107,6 +116,18 @@ const COUNTRY_NAMES: Record<string, string> = {
   MY: 'Malaysia',
   BM: 'Bermuda',
   SG: 'Singapore',
+  IL: 'Israel',
+  NO: 'Norway',
+  ZA: 'South Africa',
+  CL: 'Chile',
+  TR: 'Turkey',
+  MX: 'Mexico',
+  AE: 'United Arab Emirates',
+  BE: 'Belgium',
+  FI: 'Finland',
+  PL: 'Poland',
+  TH: 'Thailand',
+  ID: 'Indonesia',
 };
 
 const RANK_METRICS: MetricOption[] = [
@@ -138,19 +159,43 @@ const CATEGORIES = [
   'Cryptocurrency',
 ];
 
-function normalizeFxRate(
+function safeNumber(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const num = typeof raw === 'number' ? raw : Number(String(raw).replace(/,/g, '').trim());
+  return Number.isFinite(num) ? num : null;
+}
+
+function normalizeFxMultiplier(
   currency: CurrencyCode,
   fxRates: Record<string, number> | undefined
 ): number {
   if (currency === 'USD') return 1;
-  const raw = Number(fxRates?.[currency]);
-  if (!Number.isFinite(raw) || raw <= 0) {
-    return DEFAULT_FX_RATES[currency];
+  const fallback = DEFAULT_FX_RATES[currency];
+  const raw = safeNumber(fxRates?.[currency]);
+  if (raw === null || raw <= 0) {
+    return fallback;
   }
-  if (raw < 1) {
-    return 1 / raw;
+
+  // 스냅샷의 fx_rates가 "1현지통화 = X USD" (예: KRW ~0.00075, JPY ~0.0067)로 저장된 경우 역산
+  if (currency === 'KRW' || currency === 'JPY') {
+    if (raw < 0.1) return 1 / raw;
+    if (raw > 10) return raw;
+    return fallback;
   }
-  return raw;
+
+  if (currency === 'EUR') {
+    if (raw > 0.3 && raw < 3) return raw;
+    if (raw >= 3) return 1 / raw;
+    return fallback;
+  }
+
+  if (currency === 'CNY') {
+    if (raw < 0.5) return 1 / raw;
+    if (raw >= 2) return raw;
+    return fallback;
+  }
+
+  return raw < 1 ? 1 / raw : raw;
 }
 
 function convertUsdToCurrency(
@@ -158,15 +203,15 @@ function convertUsdToCurrency(
   currency: CurrencyCode,
   fxRates: Record<string, number> | undefined
 ): number {
-  const safeUsd = Number(amountUsd || 0);
-  if (!Number.isFinite(safeUsd) || safeUsd === 0) return 0;
+  const safeUsd = safeNumber(amountUsd) ?? 0;
+  if (safeUsd === 0) return 0;
   if (currency === 'USD') return safeUsd;
-  return safeUsd * normalizeFxRate(currency, fxRates);
+  return safeUsd * normalizeFxMultiplier(currency, fxRates);
 }
 
 function formatBilValue(amount: number, symbol: string): string {
-  const bil = Number(amount || 0) / 1e9;
-  if (!Number.isFinite(bil)) return `${symbol}0.0 bil`;
+  const safeAmt = safeNumber(amount) ?? 0;
+  const bil = safeAmt / 1e9;
   const sign = bil < 0 ? '-' : '';
   const absBil = Math.abs(bil);
 
@@ -181,22 +226,13 @@ function formatMoneyMetric(
   currency: CurrencyCode,
   fxRates: Record<string, number> | undefined
 ): string {
-  if (amountUsd === null || amountUsd === undefined || !Number.isFinite(Number(amountUsd))) {
+  const numUsd = safeNumber(amountUsd);
+  if (numUsd === null) {
     return '-';
   }
-  const numUsd = Number(amountUsd);
   const converted = convertUsdToCurrency(numUsd, currency, fxRates);
-
-  if (currency === 'USD') {
-    return formatBilValue(converted, '$');
-  }
-  if (currency === 'KRW') {
-    return formatBilValue(converted, '₩');
-  }
-  if (currency === 'EUR') {
-    return formatBilValue(converted, '€');
-  }
-  return formatBilValue(converted, '¥');
+  const symbol = CURRENCY_SYMBOLS[currency] || '$';
+  return formatBilValue(converted, symbol);
 }
 
 function formatPrice(
@@ -204,17 +240,17 @@ function formatPrice(
   currency: CurrencyCode,
   fxRates: Record<string, number> | undefined
 ): string {
-  const val = convertUsdToCurrency(priceUsd, currency, fxRates);
-  if (currency === 'KRW') {
-    return `₩${Math.round(val).toLocaleString('ko-KR')}`;
+  const safeUsd = safeNumber(priceUsd);
+  if (safeUsd === null) return '-';
+  const val = convertUsdToCurrency(safeUsd, currency, fxRates);
+  const symbol = CURRENCY_SYMBOLS[currency] || '$';
+
+  if (currency === 'KRW' || currency === 'JPY') {
+    return `${symbol}${Math.round(val).toLocaleString('en-US')}`;
   }
-  if (currency === 'JPY') {
-    return `¥${Math.round(val).toLocaleString('en-US')}`;
-  }
-  const symbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '¥';
   return `${symbol}${val.toLocaleString('en-US', {
-    minimumFractionDigits: val < 1 ? 4 : 2,
-    maximumFractionDigits: val < 1 ? 4 : 2,
+    minimumFractionDigits: Math.abs(val) < 1 ? 4 : 2,
+    maximumFractionDigits: Math.abs(val) < 1 ? 4 : 2,
   })}`;
 }
 
@@ -224,11 +260,10 @@ function formatMetricCell(
   currency: CurrencyCode,
   fxRates: Record<string, number> | undefined
 ): string {
-  const raw = item[metric.key];
-  if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) {
+  const num = safeNumber(item[metric.key]);
+  if (num === null) {
     return '-';
   }
-  const num = Number(raw);
   if (metric.kind === 'money') {
     return formatMoneyMetric(num, currency, fxRates);
   }
@@ -253,7 +288,7 @@ function matchCategory(item: RankingItem, selectedCategory: string): boolean {
   if (selectedCategory === 'Exchange Traded Fund') return atype === 'ETF';
   if (selectedCategory === 'Cryptocurrency') return atype === 'CRYPTO';
 
-  const text = `${item.sector || ''} ${item.industry || ''} ${item.name || ''}`.toLowerCase();
+  const text = `${item.sector || ''} ${item.industry || ''} ${item.name || ''} ${item.ticker || ''}`.toLowerCase();
   const key = selectedCategory.toLowerCase();
   if (key === 'financials') {
     return text.includes('financ') || text.includes('bank') || text.includes('insurance');
@@ -271,18 +306,22 @@ function matchCategory(item: RankingItem, selectedCategory: string): boolean {
 }
 
 function Sparkline({ data, positive }: { data: number[]; positive: boolean }) {
-  if (!data || data.length < 2) {
+  const cleanData = (data || [])
+    .map((v) => safeNumber(v))
+    .filter((v): v is number => v !== null && v > 0);
+
+  if (cleanData.length < 2) {
     return <span className="text-xs text-slate-500">-</span>;
   }
   const width = 104;
   const height = 28;
   const pad = 2;
-  const min = Math.min(...data);
-  const max = Math.max(...data);
+  const min = Math.min(...cleanData);
+  const max = Math.max(...cleanData);
   const range = max - min || 1;
-  const pts = data
+  const pts = cleanData
     .map((v, i) => {
-      const x = pad + (i / (data.length - 1)) * (width - pad * 2);
+      const x = pad + (i / (cleanData.length - 1)) * (width - pad * 2);
       const y = height - pad - ((v - min) / range) * (height - pad * 2);
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
@@ -315,6 +354,7 @@ export default function HomePage() {
   const [chartModalTarget, setChartModalTarget] = useState<{
     ticker: string;
     name: string;
+    marketCapUsd: number;
   } | null>(null);
 
   const activeMetric = useMemo(
@@ -410,19 +450,17 @@ export default function HomePage() {
 
     if (rankBy === 'market_cap_usd') {
       return [...filtered].sort(
-        (a, b) => Number(b.market_cap_usd || 0) - Number(a.market_cap_usd || 0)
+        (a, b) => (safeNumber(b.market_cap_usd) ?? 0) - (safeNumber(a.market_cap_usd) ?? 0)
       );
     }
 
     return [...filtered].sort((a, b) => {
-      const av = a[rankBy];
-      const bv = b[rankBy];
-      const aValid = av !== null && av !== undefined && Number.isFinite(Number(av));
-      const bValid = bv !== null && bv !== undefined && Number.isFinite(Number(bv));
-      if (!aValid && !bValid) return 0;
-      if (!aValid) return 1;
-      if (!bValid) return -1;
-      return Number(bv) - Number(av);
+      const av = safeNumber(a[rankBy]);
+      const bv = safeNumber(b[rankBy]);
+      if (av === null && bv === null) return 0;
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      return bv - av;
     });
   }, [snapshot, assetFilter, country, category, search, rankBy]);
 
@@ -437,7 +475,7 @@ export default function HomePage() {
 
   const totalMarketCapDisplay = useMemo(() => {
     const sumUsd = filteredAndSortedItems.reduce(
-      (acc, cur) => acc + Number(cur.market_cap_usd || 0),
+      (acc, cur) => acc + (safeNumber(cur.market_cap_usd) ?? 0),
       0
     );
     return formatMoneyMetric(sumUsd, currency, snapshot?.fx_rates);
@@ -608,7 +646,7 @@ export default function HomePage() {
               ) : (
                 pagedItems.map((item, idx) => {
                   const absoluteRank = startOffset + idx + 1;
-                  const pos = Number(item.change_pct || 0) >= 0;
+                  const pos = (safeNumber(item.change_pct) ?? 0) >= 0;
                   return (
                     <tr
                       key={`${item.asset_type}-${item.ticker}-${absoluteRank}`}
@@ -643,7 +681,7 @@ export default function HomePage() {
                         }`}
                       >
                         {pos ? '+' : ''}
-                        {Number(item.change_pct || 0).toFixed(2)}%
+                        {(safeNumber(item.change_pct) ?? 0).toFixed(2)}%
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         <button
@@ -654,6 +692,7 @@ export default function HomePage() {
                             setChartModalTarget({
                               ticker: item.ticker,
                               name: item.name,
+                              marketCapUsd: safeNumber(item.market_cap_usd) ?? 0,
                             });
                           }}
                           className="inline-flex items-center rounded-md px-1.5 py-1 transition hover:bg-slate-800 hover:ring-1 hover:ring-indigo-500/50 cursor-pointer"
@@ -717,7 +756,7 @@ export default function HomePage() {
             className="w-full max-w-4xl rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-4 flex items-center justify-between gap-3">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-lg font-bold text-white">
                   {chartModalTarget.name}
@@ -728,6 +767,16 @@ export default function HomePage() {
                 <span className="ml-2 text-xs text-slate-400">
                   · 전체 추이 그래프
                 </span>
+                {chartModalTarget.marketCapUsd > 0 && (
+                  <span className="ml-3 text-xs font-semibold text-emerald-400 tabular-nums">
+                    현재 시총 ({currency}):{' '}
+                    {formatMoneyMetric(
+                      chartModalTarget.marketCapUsd,
+                      currency,
+                      snapshot?.fx_rates
+                    )}
+                  </span>
+                )}
               </div>
               <button
                 type="button"
