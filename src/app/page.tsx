@@ -262,28 +262,33 @@ export default function HomePage() {
     [displayCurrency, data]
   );
 
-  // 국가 드롭다운: 종목 수(count)가 많은 국가 순서대로 상단 배치, 동점 시 국가명 알파벳순
+  // 국가별 종목 수 + 시가총액 합계 집계 (종목 수 많은 순 정렬)
   const countryOptions = useMemo(() => {
-    const counts: Record<string, number> = {};
+    const stats: Record<string, { count: number; mcapUsd: number }> = {};
     for (const item of rawItems) {
       const typeNorm = String(item.asset_type || 'STOCK').toUpperCase();
       if (assetType !== 'ALL' && typeNorm !== assetType) continue;
 
       const code = String(item.country_code || '').trim().toUpperCase();
       if (!code || code === 'GLOBAL') continue;
-      counts[code] = (counts[code] || 0) + 1;
+      if (!stats[code]) {
+        stats[code] = { count: 0, mcapUsd: 0 };
+      }
+      stats[code].count += 1;
+      stats[code].mcapUsd += Number(item.market_cap_usd ?? item.market_cap ?? 0);
     }
 
-    return Object.entries(counts)
+    return Object.entries(stats)
       .sort((a, b) => {
-        if (b[1] !== a[1]) return b[1] - a[1];
+        if (b[1].count !== a[1].count) return b[1].count - a[1].count;
         const labelA = getCountryLabel(a[0]);
         const labelB = getCountryLabel(b[0]);
         return labelA.localeCompare(labelB);
       })
-      .map(([code, count]) => ({
+      .map(([code, info]) => ({
         code,
-        count,
+        count: info.count,
+        mcapUsd: info.mcapUsd,
         label: getCountryLabel(code),
       }));
   }, [rawItems, assetType]);
@@ -339,6 +344,14 @@ export default function HomePage() {
     return sorted;
   }, [rawItems, assetType, selectedCountry, selectedCategory, sortBy, query]);
 
+  // 현재 선택된 국가(또는 필터 조건)의 시가총액 합계 (USD)
+  const filteredMcapUsd = useMemo(() => {
+    return filteredItems.reduce(
+      (acc, cur) => acc + Number(cur.market_cap_usd ?? cur.market_cap ?? 0),
+      0
+    );
+  }, [filteredItems]);
+
   useEffect(() => {
     setPage(1);
   }, [assetType, selectedCountry, selectedCategory, sortBy, query, pageSize]);
@@ -354,10 +367,20 @@ export default function HomePage() {
       return data.total_market_cap_usd;
     }
     return rawItems.reduce(
-      (acc, cur) => acc + (cur.market_cap_usd ?? cur.market_cap ?? 0),
+      (acc, cur) => acc + Number(cur.market_cap_usd ?? cur.market_cap ?? 0),
       0
     );
   }, [data, rawItems]);
+
+  const activeScopeTitle = useMemo(() => {
+    if (selectedCountry !== 'ALL') {
+      return `${getCountryLabel(selectedCountry)} 시가총액 합계`;
+    }
+    if (assetType !== 'ALL') {
+      return `${assetType} 시가총액 합계`;
+    }
+    return '선택 범위 시가총액 합계';
+  }, [selectedCountry, assetType]);
 
   return (
     <main className="min-h-screen bg-[#070b14] px-4 py-7 text-slate-100 md:px-8">
@@ -368,7 +391,7 @@ export default function HomePage() {
               Global MarketCap Ranking
             </h1>
             <p className="mt-1 text-xs text-slate-400">
-              기준일: {data?.date || '-'} · 집계 자산 {rawItems.length.toLocaleString()}개 · 합산 시가총액{' '}
+              기준일: {data?.date || '-'} · 전체 집계 자산 {rawItems.length.toLocaleString()}개 · 전체 합산 시가총액{' '}
               {formatMarketCap(totalMcapUsd, displayCurrency, usdMultiplier)}
             </p>
           </div>
@@ -399,7 +422,7 @@ export default function HomePage() {
           </div>
         </header>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
             {(
               [
@@ -426,6 +449,15 @@ export default function HomePage() {
               </button>
             ))}
           </div>
+
+          <div className="flex items-center gap-2 rounded-lg border border-indigo-500/30 bg-indigo-950/30 px-3.5 py-2 text-xs">
+            <span className="text-slate-300">
+              {activeScopeTitle} ({filteredItems.length.toLocaleString()}개):
+            </span>
+            <span className="text-sm font-bold text-white">
+              {formatMarketCap(filteredMcapUsd, displayCurrency, usdMultiplier)}
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
@@ -435,10 +467,14 @@ export default function HomePage() {
             onChange={(e) => setSelectedCountry(e.target.value)}
             className="rounded-lg border border-slate-800 bg-slate-900/90 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-slate-600"
           >
-            <option value="ALL">All Countries ({rawItems.length})</option>
+            <option value="ALL">
+              All Countries ({rawItems.length.toLocaleString()} ·{' '}
+              {formatMarketCap(totalMcapUsd, displayCurrency, usdMultiplier)})
+            </option>
             {countryOptions.map((c) => (
               <option key={c.code} value={c.code}>
-                {c.label} ({c.count})
+                {c.label} ({c.count.toLocaleString()} ·{' '}
+                {formatMarketCap(c.mcapUsd, displayCurrency, usdMultiplier)})
               </option>
             ))}
           </select>
