@@ -28,7 +28,8 @@ interface SnapshotPayload {
   items?: RankingItem[];
 }
 
-const EXCLUDED_COUNTRY_CODES = new Set(["KY"]);
+// 제외할 국가 코드 목록 (KY는 Cayman Islands로 표시하기 위해 제외하지 않음)
+const EXCLUDED_COUNTRY_CODES = new Set<string>([]);
 
 const COUNTRY_NAMES: Record<string, string> = {
   US: "United States",
@@ -50,6 +51,7 @@ const COUNTRY_NAMES: Record<string, string> = {
   IL: "Israel",
   SG: "Singapore",
   BM: "Bermuda",
+  KY: "Cayman Islands",
   IE: "Ireland",
   MY: "Malaysia",
   ZA: "South Africa",
