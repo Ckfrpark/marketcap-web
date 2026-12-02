@@ -1,12 +1,12 @@
-"use client";
+'use client';
 
-import React, { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import HistoryChart2000 from "@/components/HistoryChart2000";
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import HistoryChart2000 from '@/components/HistoryChart2000';
 
-type AssetType = "ALL" | "STOCK" | "ETF" | "CRYPTO";
-type DisplayCurrency = "USD" | "KRW" | "EUR" | "JPY" | "CNY";
-type SortMetric = "market_cap" | "price" | "change";
+type AssetType = 'ALL' | 'STOCK' | 'ETF' | 'CRYPTO';
+type DisplayCurrency = 'USD' | 'KRW' | 'EUR' | 'JPY' | 'CNY';
+type SortMetric = 'market_cap' | 'price' | 'change';
 
 interface RankingItem {
   rank?: number;
@@ -42,64 +42,65 @@ interface SnapshotPayload {
 
 const R2_BASE_URL = (
   process.env.NEXT_PUBLIC_R2_PUBLIC_URL ||
-  "https://pub-abab619513474306a997568b43202499.r2.dev"
-).replace(/\/+$/, "");
+  process.env.NEXT_PUBLIC_R2_BASE_URL ||
+  'https://pub-abab619513474306a997568b43202499.r2.dev'
+).replace(/\/+$/, '');
 
 const COUNTRY_NAMES: Record<string, string> = {
-  US: "United States",
-  GB: "United Kingdom",
-  UK: "United Kingdom",
-  JP: "Japan",
-  CN: "China",
-  DE: "Germany",
-  FR: "France",
-  CA: "Canada",
-  KR: "South Korea",
-  IN: "India",
-  AU: "Australia",
-  CH: "Switzerland",
-  NL: "Netherlands",
-  SE: "Sweden",
-  DK: "Denmark",
-  NO: "Norway",
-  IL: "Israel",
-  SG: "Singapore",
-  BM: "Bermuda",
-  KY: "Cayman Islands",
-  IE: "Ireland",
-  MY: "Malaysia",
-  ZA: "South Africa",
-  CL: "Chile",
-  TR: "Turkey",
-  BR: "Brazil",
-  AR: "Argentina",
-  GR: "Greece",
-  TW: "Taiwan",
-  HK: "Hong Kong",
-  SA: "Saudi Arabia",
-  ID: "Indonesia",
-  MX: "Mexico",
-  ES: "Spain",
-  IT: "Italy",
-  AE: "United Arab Emirates",
-  BE: "Belgium",
-  FI: "Finland",
-  NZ: "New Zealand",
-  TH: "Thailand",
-  VN: "Vietnam",
+  US: 'United States',
+  GB: 'United Kingdom',
+  UK: 'United Kingdom',
+  JP: 'Japan',
+  CN: 'China',
+  DE: 'Germany',
+  FR: 'France',
+  CA: 'Canada',
+  KR: 'South Korea',
+  IN: 'India',
+  AU: 'Australia',
+  CH: 'Switzerland',
+  NL: 'Netherlands',
+  SE: 'Sweden',
+  DK: 'Denmark',
+  NO: 'Norway',
+  IL: 'Israel',
+  SG: 'Singapore',
+  BM: 'Bermuda',
+  KY: 'Cayman Islands',
+  IE: 'Ireland',
+  MY: 'Malaysia',
+  ZA: 'South Africa',
+  CL: 'Chile',
+  TR: 'Turkey',
+  BR: 'Brazil',
+  AR: 'Argentina',
+  GR: 'Greece',
+  TW: 'Taiwan',
+  HK: 'Hong Kong',
+  SA: 'Saudi Arabia',
+  ID: 'Indonesia',
+  MX: 'Mexico',
+  ES: 'Spain',
+  IT: 'Italy',
+  AE: 'United Arab Emirates',
+  BE: 'Belgium',
+  FI: 'Finland',
+  NZ: 'New Zealand',
+  TH: 'Thailand',
+  VN: 'Vietnam',
 };
 
 const CURRENCY_SYMBOLS: Record<DisplayCurrency, string> = {
-  USD: "$",
-  KRW: "₩",
-  EUR: "€",
-  JPY: "¥",
-  CNY: "¥",
+  USD: '$',
+  KRW: '₩',
+  EUR: '€',
+  JPY: '¥',
+  CNY: '¥',
 };
 
 function getCountryLabel(code?: string | null): string {
-  const norm = String(code || "").trim().toUpperCase();
-  if (!norm || norm === "GLOBAL") return "-";
+  const norm = String(code || '').trim().toUpperCase();
+  if (!norm || norm === 'GLOBAL') return '-';
   return COUNTRY_NAMES[norm] || norm;
 }
 
@@ -108,15 +109,15 @@ function getUsdMultiplier(
   fxRates?: Record<string, number>,
   usdKrwRate?: number
 ): number {
-  if (displayCurrency === "USD") return 1;
+  if (displayCurrency === 'USD') return 1;
   const r = fxRates?.[displayCurrency];
   if (r && Number.isFinite(r) && r > 0) {
     return 1 / r;
   }
-  if (displayCurrency === "KRW") return usdKrwRate || 1400;
-  if (displayCurrency === "EUR") return 0.92;
-  if (displayCurrency === "JPY") return 155;
-  if (displayCurrency === "CNY") return 7.2;
+  if (displayCurrency === 'KRW') return usdKrwRate || 1400;
+  if (displayCurrency === 'EUR') return 0.92;
+  if (displayCurrency === 'JPY') return 155;
+  if (displayCurrency === 'CNY') return 7.2;
   return 1;
 }
 
@@ -125,9 +126,9 @@ function formatMarketCap(
   currency: DisplayCurrency,
   mult: number
 ): string {
-  if (valUsd == null || !Number.isFinite(valUsd) || valUsd <= 0) return "-";
+  if (valUsd == null || !Number.isFinite(valUsd) || valUsd <= 0) return '-';
   const val = valUsd * mult;
-  if (currency === "KRW") {
+  if (currency === 'KRW') {
     const jo = val / 1e12;
     if (jo >= 1) return `₩${Math.round(jo).toLocaleString()}조`;
     const eok = val / 1e8;
@@ -146,10 +147,10 @@ function formatPrice(
   currency: DisplayCurrency,
   mult: number
 ): string {
-  if (valUsd == null || !Number.isFinite(valUsd) || valUsd <= 0) return "-";
+  if (valUsd == null || !Number.isFinite(valUsd) || valUsd <= 0) return '-';
   const val = valUsd * mult;
   const sym = CURRENCY_SYMBOLS[currency];
-  if (currency === "KRW" || currency === "JPY") {
+  if (currency === 'KRW' || currency === 'JPY') {
     return `${sym}${Math.round(val).toLocaleString()}`;
   }
   if (val >= 100) {
@@ -178,7 +179,7 @@ function Sparkline({ points }: { points?: number[] | null }) {
       const y = height - ((p - min) / span) * (height - 6) - 3;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
-    .join(" ");
+    .join(' ');
 
   const isUp = points[points.length - 1] >= points[0];
 
@@ -186,7 +187,7 @@ function Sparkline({ points }: { points?: number[] | null }) {
     <svg width={width} height={height} className="inline-block overflow-visible">
       <polyline
         fill="none"
-        stroke={isUp ? "#10b981" : "#f43f5e"}
+        stroke={isUp ? '#10b981' : '#f43f5e'}
         strokeWidth="1.8"
         points={coords}
       />
@@ -199,12 +200,12 @@ export default function HomePage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [displayCurrency, setDisplayCurrency] = useState<DisplayCurrency>("USD");
-  const [assetType, setAssetType] = useState<AssetType>("ALL");
-  const [selectedCountry, setSelectedCountry] = useState<string>("ALL");
-  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
-  const [sortBy, setSortBy] = useState<SortMetric>("market_cap");
-  const [query, setQuery] = useState<string>("");
+  const [displayCurrency, setDisplayCurrency] = useState<DisplayCurrency>('USD');
+  const [assetType, setAssetType] = useState<AssetType>('ALL');
+  const [selectedCountry, setSelectedCountry] = useState<string>('ALL');
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [sortBy, setSortBy] = useState<SortMetric>('market_cap');
+  const [query, setQuery] = useState<string>('');
   const [pageSize, setPageSize] = useState<number>(200);
   const [page, setPage] = useState<number>(1);
 
@@ -221,7 +222,7 @@ export default function HomePage() {
       try {
         const res = await fetch(
           `${R2_BASE_URL}/snapshots/rankings/latest.json?t=${Date.now()}`,
-          { cache: "no-store" }
+          { cache: 'no-store' }
         );
         if (!res.ok) {
           throw new Error(`스냅샷 응답 오류 (${res.status})`);
@@ -231,7 +232,7 @@ export default function HomePage() {
       } catch (err: unknown) {
         if (active) {
           setErrorMsg(
-            err instanceof Error ? err.message : "데이터를 불러오지 못했습니다."
+            err instanceof Error ? err.message : '데이터를 불러오지 못했습니다.'
           );
         }
       } finally {
@@ -246,10 +247,10 @@ export default function HomePage() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setChartModalTarget(null);
+      if (e.key === 'Escape') setChartModalTarget(null);
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   const rawItems = useMemo(() => {
@@ -261,26 +262,36 @@ export default function HomePage() {
     [displayCurrency, data]
   );
 
+  // 국가 드롭다운: 종목 수(count)가 많은 국가 순서대로 상단 배치, 동점 시 국가명 알파벳순
   const countryOptions = useMemo(() => {
-    const counts = new Map<string, number>();
+    const counts: Record<string, number> = {};
     for (const item of rawItems) {
-      const code = String(item.country_code || "").trim().toUpperCase();
-      if (!code || code === "GLOBAL") continue;
-      counts.set(code, (counts.get(code) || 0) + 1);
+      const typeNorm = String(item.asset_type || 'STOCK').toUpperCase();
+      if (assetType !== 'ALL' && typeNorm !== assetType) continue;
+
+      const code = String(item.country_code || '').trim().toUpperCase();
+      if (!code || code === 'GLOBAL') continue;
+      counts[code] = (counts[code] || 0) + 1;
     }
-    return Array.from(counts.entries())
+
+    return Object.entries(counts)
+      .sort((a, b) => {
+        if (b[1] !== a[1]) return b[1] - a[1];
+        const labelA = getCountryLabel(a[0]);
+        const labelB = getCountryLabel(b[0]);
+        return labelA.localeCompare(labelB);
+      })
       .map(([code, count]) => ({
         code,
         count,
         label: getCountryLabel(code),
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [rawItems]);
+      }));
+  }, [rawItems, assetType]);
 
   const categoryOptions = useMemo(() => {
     const set = new Set<string>();
     for (const item of rawItems) {
-      const cat = String(item.category || item.sector || "").trim();
+      const cat = String(item.category || item.sector || '').trim();
       if (cat) set.add(cat);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
@@ -289,18 +300,18 @@ export default function HomePage() {
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = rawItems.filter((item) => {
-      const typeNorm = String(item.asset_type || "STOCK").toUpperCase();
-      if (assetType !== "ALL" && typeNorm !== assetType) return false;
+      const typeNorm = String(item.asset_type || 'STOCK').toUpperCase();
+      if (assetType !== 'ALL' && typeNorm !== assetType) return false;
 
-      const countryNorm = String(item.country_code || "").trim().toUpperCase();
-      if (selectedCountry !== "ALL" && countryNorm !== selectedCountry) return false;
+      const countryNorm = String(item.country_code || '').trim().toUpperCase();
+      if (selectedCountry !== 'ALL' && countryNorm !== selectedCountry) return false;
 
-      const catNorm = String(item.category || item.sector || "").trim();
-      if (selectedCategory !== "ALL" && catNorm !== selectedCategory) return false;
+      const catNorm = String(item.category || item.sector || '').trim();
+      if (selectedCategory !== 'ALL' && catNorm !== selectedCategory) return false;
 
       if (q) {
-        const nameMatch = String(item.name || "").toLowerCase().includes(q);
-        const tickerMatch = String(item.ticker || "").toLowerCase().includes(q);
+        const nameMatch = String(item.name || '').toLowerCase().includes(q);
+        const tickerMatch = String(item.ticker || '').toLowerCase().includes(q);
         const countryMatch = getCountryLabel(countryNorm).toLowerCase().includes(q);
         if (!nameMatch && !tickerMatch && !countryMatch) return false;
       }
@@ -308,17 +319,17 @@ export default function HomePage() {
     });
 
     const sorted = [...list];
-    if (sortBy === "market_cap") {
+    if (sortBy === 'market_cap') {
       sorted.sort(
         (a, b) =>
           (b.market_cap_usd ?? b.market_cap ?? 0) -
           (a.market_cap_usd ?? a.market_cap ?? 0)
       );
-    } else if (sortBy === "price") {
+    } else if (sortBy === 'price') {
       sorted.sort(
         (a, b) => (b.price_usd ?? b.price ?? 0) - (a.price_usd ?? a.price ?? 0)
       );
-    } else if (sortBy === "change") {
+    } else if (sortBy === 'change') {
       sorted.sort(
         (a, b) =>
           (b.change_pct ?? b.change_24h ?? 0) -
@@ -354,10 +365,10 @@ export default function HomePage() {
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-5">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">
-              Global Market Cap Ranking
+              Global MarketCap Ranking
             </h1>
             <p className="mt-1 text-xs text-slate-400">
-              기준일: {data?.date || "-"} · 집계 자산 {rawItems.length.toLocaleString()}개 · 합산 시가총액{" "}
+              기준일: {data?.date || '-'} · 집계 자산 {rawItems.length.toLocaleString()}개 · 합산 시가총액{' '}
               {formatMarketCap(totalMcapUsd, displayCurrency, usdMultiplier)}
             </p>
           </div>
@@ -370,15 +381,15 @@ export default function HomePage() {
               환율 차트 (FX)
             </Link>
             <div className="flex rounded-lg border border-slate-800 bg-slate-900 p-0.5">
-              {(["USD", "KRW", "EUR", "JPY", "CNY"] as const).map((cur) => (
+              {(['USD', 'KRW', 'EUR', 'JPY', 'CNY'] as const).map((cur) => (
                 <button
                   key={cur}
                   type="button"
                   onClick={() => setDisplayCurrency(cur)}
                   className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
                     displayCurrency === cur
-                      ? "bg-indigo-600 text-white"
-                      : "text-slate-400 hover:text-white"
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   {cur}
@@ -392,20 +403,23 @@ export default function HomePage() {
           <div className="flex flex-wrap gap-2">
             {(
               [
-                ["ALL", "전체 자산"],
-                ["STOCK", "주식 (Stocks)"],
-                ["ETF", "ETF"],
-                ["CRYPTO", "암호화폐 (Crypto)"],
+                ['ALL', '전체 자산'],
+                ['STOCK', '주식 (Stocks)'],
+                ['ETF', 'ETF'],
+                ['CRYPTO', '암호화폐 (Crypto)'],
               ] as const
             ).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
-                onClick={() => setAssetType(key)}
+                onClick={() => {
+                  setAssetType(key);
+                  setSelectedCountry('ALL');
+                }}
                 className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
                   assetType === key
-                    ? "bg-white text-slate-950"
-                    : "border border-slate-800 bg-slate-900/80 text-slate-300 hover:bg-slate-800"
+                    ? 'bg-white text-slate-950'
+                    : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:bg-slate-800'
                 }`}
               >
                 {label}
@@ -498,7 +512,7 @@ export default function HomePage() {
                     const priceUsd = item.price_usd ?? item.price ?? 0;
                     const mcapUsd = item.market_cap_usd ?? item.market_cap ?? 0;
                     const chg = item.change_pct ?? item.change_24h ?? 0;
-                    const typeSlug = String(item.asset_type || "stock").toLowerCase();
+                    const typeSlug = String(item.asset_type || 'stock').toLowerCase();
                     const spark = item.sparkline_30d || item.history_30d || [];
 
                     return (
@@ -529,7 +543,7 @@ export default function HomePage() {
                         </td>
                         <td
                           className={`px-4 py-3.5 text-right font-medium ${
-                            chg >= 0 ? "text-emerald-400" : "text-rose-400"
+                            chg >= 0 ? 'text-emerald-400' : 'text-rose-400'
                           }`}
                         >
                           {chg >= 0 ? `+${chg.toFixed(2)}%` : `${chg.toFixed(2)}%`}
@@ -566,8 +580,8 @@ export default function HomePage() {
 
             <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
               <div>
-                총 {filteredItems.length.toLocaleString()}개 중{" "}
-                {filteredItems.length === 0 ? 0 : (page - 1) * pageSize + 1} -{" "}
+                총 {filteredItems.length.toLocaleString()}개 중{' '}
+                {filteredItems.length === 0 ? 0 : (page - 1) * pageSize + 1} -{' '}
                 {Math.min(page * pageSize, filteredItems.length)}개 표시
               </div>
               <div className="flex items-center gap-2">
