@@ -75,6 +75,8 @@ const COUNTRY_NAMES: Record<string, string> = {
   BR: 'Brazil',
   AR: 'Argentina',
   GR: 'Greece',
+  AT: 'Austria',
+  PL: 'Poland',
   TW: 'Taiwan',
   HK: 'Hong Kong',
   SA: 'Saudi Arabia',
@@ -344,7 +346,6 @@ export default function HomePage() {
     return sorted;
   }, [rawItems, assetType, selectedCountry, selectedCategory, sortBy, query]);
 
-  // 현재 선택된 국가(또는 필터 조건)의 시가총액 합계 (USD)
   const filteredMcapUsd = useMemo(() => {
     return filteredItems.reduce(
       (acc, cur) => acc + Number(cur.market_cap_usd ?? cur.market_cap ?? 0),
