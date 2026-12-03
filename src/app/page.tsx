@@ -96,6 +96,26 @@ const COUNTRY_NAMES: Record<string, string> = {
   MY: 'Malaysia',
   BM: 'Bermuda',
   SG: 'Singapore',
+  AR: 'Argentina',
+  GR: 'Greece',
+  KY: 'Cayman Islands',
+  RU: 'Russia',
+  CL: 'Chile',
+  ID: 'Indonesia',
+  TH: 'Thailand',
+  ZA: 'South Africa',
+  IL: 'Israel',
+  MX: 'Mexico',
+  NO: 'Norway',
+  FI: 'Finland',
+  BE: 'Belgium',
+  AT: 'Austria',
+  PL: 'Poland',
+  TR: 'Turkey',
+  AE: 'United Arab Emirates',
+  NZ: 'New Zealand',
+  PH: 'Philippines',
+  VN: 'Vietnam',
 };
 
 const COUNTRY_CURRENCY: Record<string, string> = {
@@ -111,6 +131,10 @@ const COUNTRY_CURRENCY: Record<string, string> = {
   ES: 'EUR',
   IT: 'EUR',
   IE: 'EUR',
+  FI: 'EUR',
+  BE: 'EUR',
+  AT: 'EUR',
+  GR: 'EUR',
   CH: 'CHF',
   CA: 'CAD',
   AU: 'AUD',
@@ -119,10 +143,22 @@ const COUNTRY_CURRENCY: Record<string, string> = {
   HK: 'HKD',
   DK: 'DKK',
   SE: 'SEK',
+  NO: 'NOK',
   BR: 'BRL',
   MY: 'MYR',
   BM: 'USD',
+  KY: 'USD',
   SG: 'SGD',
+  ID: 'IDR',
+  TH: 'THB',
+  ZA: 'ZAR',
+  IL: 'ILS',
+  CL: 'CLP',
+  MX: 'MXN',
+  TR: 'TRY',
+  PL: 'PLN',
+  AE: 'AED',
+  NZ: 'NZD',
 };
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
@@ -141,9 +177,16 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   HKD: 'HK$',
   DKK: 'DKK ',
   SEK: 'SEK ',
+  NOK: 'NOK ',
   BRL: 'R$',
   MYR: 'RM ',
   SGD: 'S$',
+  IDR: 'Rp ',
+  THB: '฿',
+  ZAR: 'R ',
+  ILS: '₪',
+  CLP: 'CLP ',
+  MXN: 'MX$',
 };
 
 const RANK_METRICS: MetricOption[] = [
@@ -174,6 +217,99 @@ const CATEGORIES = [
   'Exchange Traded Fund',
   'Cryptocurrency',
 ];
+
+const COMPANY_ALIASES: Record<string, string> = {
+  tsmc: 'taiwansemiconductor',
+  taiwansemiconductormanufacturing: 'taiwansemiconductor',
+  taiwansemiconductormanufacturingco: 'taiwansemiconductor',
+  taiwansemiconductormanufacturingcompany: 'taiwansemiconductor',
+  toyota: 'toyotamotor',
+  toyotamotorcorporation: 'toyotamotor',
+  alibaba: 'alibabagroup',
+  alibabagroupholding: 'alibabagroup',
+  alibabagroupholdings: 'alibabagroup',
+  hsbc: 'hsbcholdings',
+  hsbcholdingsplc: 'hsbcholdings',
+  hsba: 'hsbcholdings',
+  astrazeneca: 'astrazenecaplc',
+  astrazenecaplc: 'astrazenecaplc',
+  shell: 'shellplc',
+  shellplc: 'shellplc',
+  unilever: 'unileverplc',
+  sap: 'sapse',
+};
+
+function getRootTicker(rawTicker: string, assetType: string): string {
+  const t = String(rawTicker || '').trim().toUpperCase();
+  if (!t) return '';
+  if (assetType === 'CRYPTO') return `CRYPTO:${t}`;
+
+  let root = t
+    .replace(
+      /^(LON|LSE|JSE|TAE|KRX|KOSPI|KOSDAQ|IDX|TYO|TSE|HKG|HKEX|TPE|NSE|BOM|BSE|EPA|ETR|FRA|AMS|EBR|SWX|VTX|BIT|BME|TSX|CVE|ASX|SGX|BKK|KLSE|STO|CPH|OSL|HEL|SHA|SHE|BVMF|SAO)\//i,
+      ''
+    )
+    .replace(
+      /\.(KS|KQ|T|TW|TWO|HK|L|PA|DE|F|AS|BR|MC|MI|SW|TO|V|NE|AX|NS|BO|SR|SA|JK|KL|SI|BK|ST|CO|OL|HE|SS|SZ|VN|SN|JO|TA|IS|ME)$/i,
+      ''
+    )
+    .replace(/[-.](A|B|C|K)$/i, '');
+
+  if (root === 'HSBA') root = 'HSBC';
+  return `${assetType}:${root}`;
+}
+
+function getDedupKey(item: RankingItem): string {
+  const atype = String(item.asset_type || 'STOCK').trim().toUpperCase();
+  const rawTicker = String(item.ticker || '').trim().toUpperCase();
+  if (atype === 'CRYPTO') return `CRYPTO:${rawTicker}`;
+
+  const rootKey = getRootTicker(rawTicker, atype);
+  let normName = String(item.name || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(
+      /\b(plc|inc|incorporated|corp|corporation|co|company|ltd|limited|ag|se|sa|nv|holdings|holding|group|technologies|technology)\b/g,
+      ' '
+    )
+    .replace(/[^a-z0-9]+/g, '');
+
+  if (COMPANY_ALIASES[normName]) {
+    normName = COMPANY_ALIASES[normName];
+  }
+
+  return normName ? `${atype}:${normName}` : rootKey;
+}
+
+function deduplicateRankings(items: RankingItem[]): RankingItem[] {
+  const sortedByMcap = [...items].sort(
+    (a, b) => Number(b.market_cap_usd || 0) - Number(a.market_cap_usd || 0)
+  );
+
+  const seenCompanyKeys = new Set<string>();
+  const seenRootTickers = new Set<string>();
+  const uniqueList: RankingItem[] = [];
+
+  for (const item of sortedByMcap) {
+    const atype = String(item.asset_type || 'STOCK').trim().toUpperCase();
+    const rawTicker = String(item.ticker || '').trim().toUpperCase();
+    const compKey = getDedupKey(item);
+    const rootKey = getRootTicker(rawTicker, atype);
+
+    if (
+      (compKey && seenCompanyKeys.has(compKey)) ||
+      (rootKey && seenRootTickers.has(rootKey))
+    ) {
+      continue;
+    }
+
+    if (compKey) seenCompanyKeys.add(compKey);
+    if (rootKey) seenRootTickers.add(rootKey);
+    uniqueList.push(item);
+  }
+
+  return uniqueList;
+}
 
 function convertUsdToCurrency(
   amountUsd: number,
@@ -225,7 +361,7 @@ function formatPrice(
 ): string {
   const val = convertUsdToCurrency(priceUsd, currency, fxRates);
   const sym = CURRENCY_SYMBOLS[currency] || `${currency} `;
-  if (currency === 'KRW' || currency === 'JPY') {
+  if (currency === 'KRW' || currency === 'JPY' || currency === 'IDR') {
     return `${sym}${Math.round(val).toLocaleString('en-US')}`;
   }
   return `${sym}${val.toLocaleString('en-US', {
@@ -404,28 +540,37 @@ export default function HomePage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [chartModalTarget]);
 
+  const uniqueRankings = useMemo(
+    () => deduplicateRankings(snapshot?.rankings || []),
+    [snapshot]
+  );
+
   const countryOptions = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const item of snapshot?.rankings || []) {
+    for (const item of uniqueRankings) {
       const code = String(item.country_code || '').trim().toUpperCase();
       if (code && code !== 'GLOBAL') {
         counts[code] = (counts[code] || 0) + 1;
       }
     }
     return Object.entries(counts)
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .sort((a, b) => {
+        if (b[1] !== a[1]) return b[1] - a[1];
+        const labelA = COUNTRY_NAMES[a[0]] || a[0];
+        const labelB = COUNTRY_NAMES[b[0]] || b[0];
+        return labelA.localeCompare(labelB);
+      })
       .map(([code, count]) => ({
         code,
         count,
         label: COUNTRY_NAMES[code] || code,
       }));
-  }, [snapshot]);
+  }, [uniqueRankings]);
 
   const filteredAndSortedItems = useMemo(() => {
-    const list = snapshot?.rankings || [];
     const q = search.trim().toLowerCase();
 
-    const filtered = list.filter((item) => {
+    const filtered = uniqueRankings.filter((item) => {
       if (assetFilter !== 'ALL' && item.asset_type !== assetFilter) {
         return false;
       }
@@ -460,7 +605,7 @@ export default function HomePage() {
       if (!bValid) return -1;
       return Number(bv) - Number(av);
     });
-  }, [snapshot, assetFilter, country, category, search, rankBy]);
+  }, [uniqueRankings, assetFilter, country, category, search, rankBy]);
 
   const totalMarketCapDisplay = useMemo(() => {
     const sumUsd = filteredAndSortedItems.reduce(
@@ -568,7 +713,7 @@ export default function HomePage() {
               onChange={(e) => setCountry(e.target.value)}
               className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
             >
-              <option value="ALL">By country ({snapshot?.rankings?.length || 0})</option>
+              <option value="ALL">By country ({uniqueRankings.length})</option>
               {countryOptions.map((c) => (
                 <option key={c.code} value={c.code}>
                   {c.label} ({c.count})
