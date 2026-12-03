@@ -194,26 +194,28 @@ function convertUsdToCurrency(
 function formatMoneyBil(
   amountUsd: number | null | undefined,
   currency: string,
-  fxRates: Record<string, number> | undefined
+  fxRates: Record<string, number> | undefined,
+  allowNegative = false
 ): string {
-  if (
-    amountUsd === null ||
-    amountUsd === undefined ||
-    !Number.isFinite(Number(amountUsd)) ||
-    Number(amountUsd) <= 0
-  ) {
+  if (amountUsd === null || amountUsd === undefined || !Number.isFinite(Number(amountUsd))) {
     return '-';
   }
+  const num = Number(amountUsd);
+  if (!allowNegative && num <= 0) return '-';
+  if (allowNegative && num === 0) return '-';
 
-  const converted = convertUsdToCurrency(Number(amountUsd), currency, fxRates);
+  const sign = num < 0 ? '-' : '';
+  const absConverted = Math.abs(convertUsdToCurrency(num, currency, fxRates));
   const sym = CURRENCY_SYMBOLS[currency] || `${currency} `;
-  const bil = converted / 1e9;
+  const bil = absConverted / 1e9;
 
-  if (bil <= 10) {
-    return `${sym}${bil.toFixed(1)} bil`;
+  if (bil < 1) {
+    return `${sign}${sym}${bil.toFixed(2)} bil`;
   }
-
-  return `${sym}${Math.round(bil).toLocaleString('en-US')} bil`;
+  if (bil <= 10) {
+    return `${sign}${sym}${bil.toFixed(1)} bil`;
+  }
+  return `${sign}${sym}${Math.round(bil).toLocaleString('en-US')} bil`;
 }
 
 function formatPrice(
@@ -244,7 +246,7 @@ function formatMetricCell(
   }
   const num = Number(raw);
   if (metric.kind === 'money') {
-    return formatMoneyBil(num, currency, fxRates);
+    return formatMoneyBil(num, currency, fxRates, metric.key === 'earnings_usd');
   }
   if (metric.kind === 'integer') {
     return Math.round(num).toLocaleString('en-US');
@@ -478,7 +480,12 @@ export default function HomePage() {
       'pb_ratio',
     ];
     return filteredAndSortedItems.filter((item) =>
-      keys.some((k) => item[k] !== null && item[k] !== undefined && Number.isFinite(Number(item[k])))
+      keys.some(
+        (k) =>
+          item[k] !== null &&
+          item[k] !== undefined &&
+          Number.isFinite(Number(item[k]))
+      )
     ).length;
   }, [filteredAndSortedItems]);
 
@@ -559,9 +566,9 @@ export default function HomePage() {
               aria-label="By country"
               value={country}
               onChange={(e) => setCountry(e.target.value)}
-              className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
             >
-              <option value="ALL">By country</option>
+              <option value="ALL">By country ({snapshot?.rankings?.length || 0})</option>
               {countryOptions.map((c) => (
                 <option key={c.code} value={c.code}>
                   {c.label} ({c.count})
@@ -573,7 +580,7 @@ export default function HomePage() {
               aria-label="All Categories"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
             >
               {CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
@@ -586,11 +593,11 @@ export default function HomePage() {
               aria-label="Rank by"
               value={rankBy}
               onChange={(e) => setRankBy(e.target.value as RankMetricKey)}
-              className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
             >
               {RANK_METRICS.map((m) => (
                 <option key={m.key} value={m.key}>
-                  {m.label}
+                  Rank by: {m.label}
                 </option>
               ))}
             </select>
@@ -604,149 +611,3 @@ export default function HomePage() {
             />
           </div>
         </section>
-
-        {errorMsg && (
-          <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 text-sm text-rose-300">
-            {errorMsg}
-          </div>
-        )}
-
-        <section className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/50">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-800 text-xs text-slate-400">
-                <th className="py-3.5 px-4 w-14">#</th>
-                <th className="py-3.5 px-4">자산명</th>
-                <th className="py-3.5 px-4">국가</th>
-                <th className="py-3.5 px-4 text-right">주가</th>
-                <th className="py-3.5 px-4 text-right">
-                  {activeMetric.columnTitle}
-                  {activeMetric.kind === 'money' ? ` (${currency})` : ''}
-                </th>
-                {activeMetric.key !== 'market_cap_usd' && (
-                  <th className="py-3.5 px-4 text-right">Market Cap ({currency})</th>
-                )}
-                <th className="py-3.5 px-4 text-right">24H</th>
-                <th className="py-3.5 px-4 text-right">30D</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/70 text-sm">
-              {loading ? (
-                <tr>
-                  <td
-                    colSpan={activeMetric.key !== 'market_cap_usd' ? 8 : 7}
-                    className="py-10 text-center text-slate-400"
-                  >
-                    데이터를 불러오는 중입니다...
-                  </td>
-                </tr>
-              ) : filteredAndSortedItems.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={activeMetric.key !== 'market_cap_usd' ? 8 : 7}
-                    className="py-10 text-center text-slate-400"
-                  >
-                    조건에 맞는 자산이 없습니다.
-                  </td>
-                </tr>
-              ) : (
-                filteredAndSortedItems.slice(0, 200).map((item, idx) => {
-                  const pos = Number(item.change_pct || 0) >= 0;
-                  return (
-                    <tr
-                      key={`${item.asset_type}-${item.ticker}-${idx}`}
-                      className="hover:bg-slate-800/40 transition"
-                    >
-                      <td className="py-3.5 px-4 text-slate-400">{idx + 1}</td>
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-white">{item.name}</div>
-                        <div className="text-xs text-slate-400">{item.ticker}</div>
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-300">
-                        {getCountryLabel(item.country_code)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right text-slate-200 tabular-nums">
-                        {formatPrice(item.price_usd, currency, snapshot?.fx_rates)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-semibold text-white tabular-nums">
-                        {formatMetricCell(item, activeMetric, currency, snapshot?.fx_rates)}
-                      </td>
-                      {activeMetric.key !== 'market_cap_usd' && (
-                        <td className="py-3.5 px-4 text-right text-slate-300 tabular-nums">
-                          {formatMoneyBil(
-                            item.market_cap_usd,
-                            currency,
-                            snapshot?.fx_rates
-                          )}
-                        </td>
-                      )}
-                      <td
-                        className={`py-3.5 px-4 text-right font-medium tabular-nums ${
-                          pos ? 'text-emerald-400' : 'text-rose-400'
-                        }`}
-                      >
-                        {pos ? '+' : ''}
-                        {Number(item.change_pct || 0).toFixed(2)}%
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <button
-                          type="button"
-                          title={`${item.name} (${item.ticker}) 전체 그래프 보기`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setChartModalTarget({
-                              ticker: item.ticker,
-                              name: item.name,
-                            });
-                          }}
-                          className="inline-flex items-center rounded-md px-1.5 py-1 transition hover:bg-slate-800 hover:ring-1 hover:ring-indigo-500/50 cursor-pointer"
-                        >
-                          <Sparkline data={item.sparkline_30d || []} positive={pos} />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </section>
-      </div>
-
-      {chartModalTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-          onClick={() => setChartModalTarget(null)}
-        >
-          <div
-            className="w-full max-w-4xl rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <div>
-                <span className="text-lg font-bold text-white">
-                  {chartModalTarget.name}
-                </span>
-                <span className="ml-2 text-xs font-semibold text-indigo-400">
-                  {chartModalTarget.ticker}
-                </span>
-                <span className="ml-2 text-xs text-slate-400">
-                  · 전체 추이 그래프
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setChartModalTarget(null)}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 hover:text-white"
-              >
-                닫기 ✕
-              </button>
-            </div>
-
-            <HistoryChart2000 ticker={chartModalTarget.ticker} />
-          </div>
-        </div>
-      )}
-    </main>
-  );
-}
