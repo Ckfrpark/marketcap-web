@@ -1,430 +1,536 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import HistoryChart2000 from '@/components/HistoryChart2000';
 
-type AssetType = 'ALL' | 'STOCK' | 'ETF' | 'CRYPTO';
-type DisplayCurrency = 'USD' | 'KRW' | 'EUR' | 'JPY' | 'CNY';
-type SortMetric = 'market_cap' | 'price' | 'change';
+type AssetType = 'STOCK' | 'ETF' | 'CRYPTO';
+
+type RankMetricKey =
+  | 'market_cap_usd'
+  | 'earnings_usd'
+  | 'revenue_usd'
+  | 'employees'
+  | 'pe_ratio'
+  | 'dividend_yield'
+  | 'operating_margin'
+  | 'total_assets_usd'
+  | 'net_assets_usd'
+  | 'total_liabilities_usd'
+  | 'total_debt_usd'
+  | 'total_cash_usd'
+  | 'pb_ratio';
+
+interface MetricOption {
+  key: RankMetricKey;
+  label: string;
+  columnTitle: string;
+  kind: 'money' | 'integer' | 'ratio' | 'percent';
+}
 
 interface RankingItem {
-  rank?: number;
-  global_rank?: number;
+  rank: number;
   ticker: string;
   name: string;
-  asset_type?: string;
-  country_code?: string | null;
-  category?: string | null;
-  sector?: string | null;
-  currency?: string;
-  logo_path?: string | null;
-  price?: number | null;
-  price_usd?: number | null;
-  market_cap?: number | null;
-  market_cap_usd?: number | null;
-  change_24h?: number | null;
-  change_pct?: number | null;
-  history_30d?: number[] | null;
-  sparkline_30d?: number[] | null;
+  asset_type: AssetType;
+  country_code: string;
+  logo_path: string | null;
+  market_cap_usd: number;
+  price_usd: number;
+  change_pct: number;
+  sparkline_30d: number[];
+  sector?: string;
+  industry?: string;
+  revenue_usd?: number | null;
+  earnings_usd?: number | null;
+  employees?: number | null;
+  pe_ratio?: number | null;
+  dividend_yield?: number | null;
+  operating_margin?: number | null;
+  total_assets_usd?: number | null;
+  total_liabilities_usd?: number | null;
+  net_assets_usd?: number | null;
+  total_debt_usd?: number | null;
+  total_cash_usd?: number | null;
+  pb_ratio?: number | null;
 }
 
-interface SnapshotPayload {
-  date?: string;
-  updated_at?: string;
-  total_assets?: number;
-  total_market_cap_usd?: number;
-  usd_krw_rate?: number;
-  fx_rates?: Record<string, number>;
-  rankings?: RankingItem[];
-  items?: RankingItem[];
+interface DailySnapshot {
+  date: string;
+  total_assets: number;
+  total_market_cap_usd: number;
+  fx_rates: Record<string, number>;
+  rankings: RankingItem[];
 }
+
+const DEFAULT_R2_BASE_URL =
+  'https://pub-abab619513474306a997568b43202499.r2.dev';
 
 const R2_BASE_URL = (
-  process.env.NEXT_PUBLIC_R2_PUBLIC_URL ||
   process.env.NEXT_PUBLIC_R2_BASE_URL ||
-  'https://pub-abab619513474306a997568b43202499.r2.dev'
+  process.env.NEXT_PUBLIC_R2_PUBLIC_URL ||
+  DEFAULT_R2_BASE_URL
 ).replace(/\/+$/, '');
 
 const COUNTRY_NAMES: Record<string, string> = {
   US: 'United States',
-  GB: 'United Kingdom',
-  UK: 'United Kingdom',
+  KR: 'South Korea',
   JP: 'Japan',
   CN: 'China',
+  TW: 'Taiwan',
+  GB: 'United Kingdom',
   DE: 'Germany',
   FR: 'France',
-  CA: 'Canada',
-  KR: 'South Korea',
-  IN: 'India',
-  AU: 'Australia',
   CH: 'Switzerland',
-  NL: 'Netherlands',
-  SE: 'Sweden',
-  DK: 'Denmark',
-  NO: 'Norway',
-  IL: 'Israel',
-  SG: 'Singapore',
-  BM: 'Bermuda',
-  KY: 'Cayman Islands',
-  IE: 'Ireland',
-  MY: 'Malaysia',
-  ZA: 'South Africa',
-  CL: 'Chile',
-  TR: 'Turkey',
-  BR: 'Brazil',
-  AR: 'Argentina',
-  GR: 'Greece',
-  AT: 'Austria',
-  PL: 'Poland',
-  TW: 'Taiwan',
-  HK: 'Hong Kong',
+  CA: 'Canada',
+  AU: 'Australia',
+  IN: 'India',
   SA: 'Saudi Arabia',
-  ID: 'Indonesia',
-  MX: 'Mexico',
+  HK: 'Hong Kong',
+  NL: 'Netherlands',
+  DK: 'Denmark',
+  SE: 'Sweden',
   ES: 'Spain',
   IT: 'Italy',
-  AE: 'United Arab Emirates',
-  BE: 'Belgium',
-  FI: 'Finland',
-  NZ: 'New Zealand',
-  TH: 'Thailand',
-  VN: 'Vietnam',
+  BR: 'Brazil',
+  IE: 'Ireland',
+  MY: 'Malaysia',
+  BM: 'Bermuda',
+  SG: 'Singapore',
 };
 
-const CURRENCY_SYMBOLS: Record<DisplayCurrency, string> = {
+const COUNTRY_CURRENCY: Record<string, string> = {
+  US: 'USD',
+  KR: 'KRW',
+  JP: 'JPY',
+  CN: 'CNY',
+  TW: 'TWD',
+  GB: 'GBP',
+  DE: 'EUR',
+  FR: 'EUR',
+  NL: 'EUR',
+  ES: 'EUR',
+  IT: 'EUR',
+  IE: 'EUR',
+  CH: 'CHF',
+  CA: 'CAD',
+  AU: 'AUD',
+  IN: 'INR',
+  SA: 'SAR',
+  HK: 'HKD',
+  DK: 'DKK',
+  SE: 'SEK',
+  BR: 'BRL',
+  MY: 'MYR',
+  BM: 'USD',
+  SG: 'SGD',
+};
+
+const CURRENCY_SYMBOLS: Record<string, string> = {
   USD: '$',
   KRW: '₩',
   EUR: '€',
   JPY: '¥',
   CNY: '¥',
+  GBP: '£',
+  TWD: 'NT$',
+  CHF: 'CHF ',
+  CAD: 'C$',
+  AUD: 'A$',
+  INR: '₹',
+  SAR: 'SAR ',
+  HKD: 'HK$',
+  DKK: 'DKK ',
+  SEK: 'SEK ',
+  BRL: 'R$',
+  MYR: 'RM ',
+  SGD: 'S$',
 };
 
-function getCountryLabel(code?: string | null): string {
-  const norm = String(code || '').trim().toUpperCase();
-  if (!norm || norm === 'GLOBAL') return '-';
-  return COUNTRY_NAMES[norm] || norm;
-}
+const RANK_METRICS: MetricOption[] = [
+  { key: 'market_cap_usd', label: 'Market Cap', columnTitle: 'Market Cap', kind: 'money' },
+  { key: 'earnings_usd', label: 'Earnings', columnTitle: 'Earnings (TTM)', kind: 'money' },
+  { key: 'revenue_usd', label: 'Revenue', columnTitle: 'Revenue (TTM)', kind: 'money' },
+  { key: 'employees', label: 'Employees', columnTitle: 'Employees', kind: 'integer' },
+  { key: 'pe_ratio', label: 'P/E ratio', columnTitle: 'P/E ratio', kind: 'ratio' },
+  { key: 'dividend_yield', label: 'Dividend %', columnTitle: 'Dividend %', kind: 'percent' },
+  { key: 'operating_margin', label: 'Operating Margin', columnTitle: 'Operating Margin', kind: 'percent' },
+  { key: 'total_assets_usd', label: 'Total assets', columnTitle: 'Total assets', kind: 'money' },
+  { key: 'net_assets_usd', label: 'Net assets', columnTitle: 'Net assets', kind: 'money' },
+  { key: 'total_liabilities_usd', label: 'Total liabilities', columnTitle: 'Total liabilities', kind: 'money' },
+  { key: 'total_debt_usd', label: 'Total debt', columnTitle: 'Total debt', kind: 'money' },
+  { key: 'total_cash_usd', label: 'Cash on hand', columnTitle: 'Cash on hand', kind: 'money' },
+  { key: 'pb_ratio', label: 'Price to Book', columnTitle: 'Price to Book', kind: 'ratio' },
+];
 
-function getUsdMultiplier(
-  displayCurrency: DisplayCurrency,
-  fxRates?: Record<string, number>,
-  usdKrwRate?: number
+const CATEGORIES = [
+  'All Categories',
+  'Technology',
+  'Semiconductors',
+  'Financials',
+  'Healthcare',
+  'Consumer',
+  'Energy',
+  'Industrials',
+  'Exchange Traded Fund',
+  'Cryptocurrency',
+];
+
+function convertUsdToCurrency(
+  amountUsd: number,
+  currency: string,
+  fxRates: Record<string, number> | undefined
 ): number {
-  if (displayCurrency === 'USD') return 1;
-  const r = fxRates?.[displayCurrency];
-  if (r && Number.isFinite(r) && r > 0) {
-    return 1 / r;
+  const safeUsd = Number(amountUsd || 0);
+  if (!Number.isFinite(safeUsd) || safeUsd === 0) return 0;
+  if (currency === 'USD') return safeUsd;
+
+  const rawRate = Number(fxRates?.[currency]);
+  if (!Number.isFinite(rawRate) || rawRate <= 0) {
+    return safeUsd;
   }
-  if (displayCurrency === 'KRW') return usdKrwRate || 1400;
-  if (displayCurrency === 'EUR') return 0.92;
-  if (displayCurrency === 'JPY') return 155;
-  if (displayCurrency === 'CNY') return 7.2;
-  return 1;
+  return rawRate < 1 ? safeUsd / rawRate : safeUsd * rawRate;
 }
 
-function formatMarketCap(
-  valUsd: number | null | undefined,
-  currency: DisplayCurrency,
-  mult: number
+function formatMoneyBil(
+  amountUsd: number | null | undefined,
+  currency: string,
+  fxRates: Record<string, number> | undefined
 ): string {
-  if (valUsd == null || !Number.isFinite(valUsd) || valUsd <= 0) return '-';
-  const val = valUsd * mult;
-  if (currency === 'KRW') {
-    const jo = val / 1e12;
-    if (jo >= 1) return `₩${Math.round(jo).toLocaleString()}조`;
-    const eok = val / 1e8;
-    return `₩${Math.round(eok).toLocaleString()}억`;
+  if (
+    amountUsd === null ||
+    amountUsd === undefined ||
+    !Number.isFinite(Number(amountUsd)) ||
+    Number(amountUsd) <= 0
+  ) {
+    return '-';
   }
-  const sym = CURRENCY_SYMBOLS[currency];
-  const bil = val / 1e9;
-  if (bil >= 10) return `${sym}${Math.round(bil).toLocaleString()} bil`;
-  if (bil >= 0.1) return `${sym}${bil.toFixed(1)} bil`;
-  const mil = val / 1e6;
-  return `${sym}${Math.round(mil).toLocaleString()} mil`;
+
+  const converted = convertUsdToCurrency(Number(amountUsd), currency, fxRates);
+  const sym = CURRENCY_SYMBOLS[currency] || `${currency} `;
+  const bil = converted / 1e9;
+
+  if (bil <= 10) {
+    return `${sym}${bil.toFixed(1)} bil`;
+  }
+
+  return `${sym}${Math.round(bil).toLocaleString('en-US')} bil`;
 }
 
 function formatPrice(
-  valUsd: number | null | undefined,
-  currency: DisplayCurrency,
-  mult: number
+  priceUsd: number,
+  currency: string,
+  fxRates: Record<string, number> | undefined
 ): string {
-  if (valUsd == null || !Number.isFinite(valUsd) || valUsd <= 0) return '-';
-  const val = valUsd * mult;
-  const sym = CURRENCY_SYMBOLS[currency];
+  const val = convertUsdToCurrency(priceUsd, currency, fxRates);
+  const sym = CURRENCY_SYMBOLS[currency] || `${currency} `;
   if (currency === 'KRW' || currency === 'JPY') {
-    return `${sym}${Math.round(val).toLocaleString()}`;
+    return `${sym}${Math.round(val).toLocaleString('en-US')}`;
   }
-  if (val >= 100) {
-    return `${sym}${val.toLocaleString(undefined, {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`;
-  }
-  if (val >= 1) return `${sym}${val.toFixed(2)}`;
-  return `${sym}${val.toFixed(4)}`;
+  return `${sym}${val.toLocaleString('en-US', {
+    minimumFractionDigits: val < 1 ? 4 : 2,
+    maximumFractionDigits: val < 1 ? 4 : 2,
+  })}`;
 }
 
-function Sparkline({ points }: { points?: number[] | null }) {
-  if (!points || points.length < 2) {
+function formatMetricCell(
+  item: RankingItem,
+  metric: MetricOption,
+  currency: string,
+  fxRates: Record<string, number> | undefined
+): string {
+  const raw = item[metric.key];
+  if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) {
+    return '-';
+  }
+  const num = Number(raw);
+  if (metric.kind === 'money') {
+    return formatMoneyBil(num, currency, fxRates);
+  }
+  if (metric.kind === 'integer') {
+    return Math.round(num).toLocaleString('en-US');
+  }
+  if (metric.kind === 'percent') {
+    return `${num.toFixed(2)}%`;
+  }
+  return num.toFixed(2);
+}
+
+function getCountryLabel(countryCode: string | undefined): string {
+  const code = String(countryCode || '').trim().toUpperCase();
+  if (!code || code === 'GLOBAL') return '-';
+  return COUNTRY_NAMES[code] || code;
+}
+
+function matchCategory(item: RankingItem, selectedCategory: string): boolean {
+  if (!selectedCategory || selectedCategory === 'All Categories') return true;
+  const atype = String(item.asset_type || '').toUpperCase();
+  if (selectedCategory === 'Exchange Traded Fund') return atype === 'ETF';
+  if (selectedCategory === 'Cryptocurrency') return atype === 'CRYPTO';
+
+  const text = `${item.sector || ''} ${item.industry || ''} ${item.name || ''}`.toLowerCase();
+  const key = selectedCategory.toLowerCase();
+  if (key === 'financials') {
+    return text.includes('financ') || text.includes('bank') || text.includes('insurance');
+  }
+  if (key === 'consumer') {
+    return (
+      text.includes('consumer') ||
+      text.includes('retail') ||
+      text.includes('auto') ||
+      text.includes('beverage') ||
+      text.includes('food')
+    );
+  }
+  return text.includes(key);
+}
+
+function Sparkline({ data, positive }: { data: number[]; positive: boolean }) {
+  if (!data || data.length < 2) {
     return <span className="text-xs text-slate-500">-</span>;
   }
-  const min = Math.min(...points);
-  const max = Math.max(...points);
-  const span = max - min || 1;
-  const width = 92;
+  const width = 104;
   const height = 28;
-
-  const coords = points
-    .map((p, idx) => {
-      const x = (idx / (points.length - 1)) * width;
-      const y = height - ((p - min) / span) * (height - 6) - 3;
+  const pad = 2;
+  const min = Math.min(...data);
+  const max = Math.max(...data);
+  const range = max - min || 1;
+  const pts = data
+    .map((v, i) => {
+      const x = pad + (i / (data.length - 1)) * (width - pad * 2);
+      const y = height - pad - ((v - min) / range) * (height - pad * 2);
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
-
-  const isUp = points[points.length - 1] >= points[0];
-
   return (
     <svg width={width} height={height} className="inline-block overflow-visible">
       <polyline
         fill="none"
-        stroke={isUp ? '#10b981' : '#f43f5e'}
-        strokeWidth="1.8"
-        points={coords}
+        stroke={positive ? '#10b981' : '#f43f5e'}
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={pts}
       />
     </svg>
   );
 }
 
 export default function HomePage() {
-  const [data, setData] = useState<SnapshotPayload | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const [displayCurrency, setDisplayCurrency] = useState<DisplayCurrency>('USD');
-  const [assetType, setAssetType] = useState<AssetType>('ALL');
-  const [selectedCountry, setSelectedCountry] = useState<string>('ALL');
-  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  const [sortBy, setSortBy] = useState<SortMetric>('market_cap');
-  const [query, setQuery] = useState<string>('');
-  const [pageSize, setPageSize] = useState<number>(200);
-  const [page, setPage] = useState<number>(1);
-
+  const [snapshot, setSnapshot] = useState<DailySnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [currency, setCurrency] = useState<string>('USD');
+  const [assetFilter, setAssetFilter] = useState<'ALL' | AssetType>('ALL');
+  const [rankBy, setRankBy] = useState<RankMetricKey>('market_cap_usd');
+  const [category, setCategory] = useState<string>('All Categories');
+  const [country, setCountry] = useState<string>('ALL');
+  const [search, setSearch] = useState<string>('');
   const [chartModalTarget, setChartModalTarget] = useState<{
     ticker: string;
     name: string;
   } | null>(null);
 
+  const activeMetric = useMemo(
+    () => RANK_METRICS.find((m) => m.key === rankBy) || RANK_METRICS[0],
+    [rankBy]
+  );
+
+  const localCurrencyForSelectedCountry = useMemo(() => {
+    if (country === 'ALL') return null;
+    const code = COUNTRY_CURRENCY[country];
+    if (!code || code === 'USD') return null;
+    return code;
+  }, [country]);
+
+  useEffect(() => {
+    if (!localCurrencyForSelectedCountry && currency !== 'USD') {
+      setCurrency('USD');
+    } else if (
+      localCurrencyForSelectedCountry &&
+      currency !== 'USD' &&
+      currency !== localCurrencyForSelectedCountry
+    ) {
+      setCurrency(localCurrencyForSelectedCountry);
+    }
+  }, [localCurrencyForSelectedCountry, currency]);
+
+  const currencyButtons = useMemo(() => {
+    return localCurrencyForSelectedCountry
+      ? ['USD', localCurrencyForSelectedCountry]
+      : ['USD'];
+  }, [localCurrencyForSelectedCountry]);
+
   useEffect(() => {
     let active = true;
-    async function loadSnapshot() {
+    async function loadLatest() {
       setLoading(true);
-      setErrorMsg(null);
+      setErrorMsg('');
       try {
         const res = await fetch(
           `${R2_BASE_URL}/snapshots/rankings/latest.json?t=${Date.now()}`,
           { cache: 'no-store' }
         );
         if (!res.ok) {
-          throw new Error(`스냅샷 응답 오류 (${res.status})`);
+          throw new Error(`스냅샷을 불러오지 못했습니다 (HTTP ${res.status})`);
         }
-        const json: SnapshotPayload = await res.json();
-        if (active) setData(json);
+        const data: DailySnapshot = await res.json();
+        if (active) {
+          setSnapshot(data);
+        }
       } catch (err: unknown) {
         if (active) {
           setErrorMsg(
-            err instanceof Error ? err.message : '데이터를 불러오지 못했습니다.'
+            err instanceof Error ? err.message : '데이터 로딩 중 오류가 발생했습니다.'
           );
         }
       } finally {
         if (active) setLoading(false);
       }
     }
-    loadSnapshot();
+    loadLatest();
     return () => {
       active = false;
     };
   }, []);
 
   useEffect(() => {
+    if (!chartModalTarget) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setChartModalTarget(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [chartModalTarget]);
 
-  const rawItems = useMemo(() => {
-    return data?.rankings || data?.items || [];
-  }, [data]);
-
-  const usdMultiplier = useMemo(
-    () => getUsdMultiplier(displayCurrency, data?.fx_rates, data?.usd_krw_rate),
-    [displayCurrency, data]
-  );
-
-  // 국가별 종목 수 + 시가총액 합계 집계 (종목 수 많은 순 정렬)
   const countryOptions = useMemo(() => {
-    const stats: Record<string, { count: number; mcapUsd: number }> = {};
-    for (const item of rawItems) {
-      const typeNorm = String(item.asset_type || 'STOCK').toUpperCase();
-      if (assetType !== 'ALL' && typeNorm !== assetType) continue;
-
+    const counts: Record<string, number> = {};
+    for (const item of snapshot?.rankings || []) {
       const code = String(item.country_code || '').trim().toUpperCase();
-      if (!code || code === 'GLOBAL') continue;
-      if (!stats[code]) {
-        stats[code] = { count: 0, mcapUsd: 0 };
+      if (code && code !== 'GLOBAL') {
+        counts[code] = (counts[code] || 0) + 1;
       }
-      stats[code].count += 1;
-      stats[code].mcapUsd += Number(item.market_cap_usd ?? item.market_cap ?? 0);
     }
-
-    return Object.entries(stats)
-      .sort((a, b) => {
-        if (b[1].count !== a[1].count) return b[1].count - a[1].count;
-        const labelA = getCountryLabel(a[0]);
-        const labelB = getCountryLabel(b[0]);
-        return labelA.localeCompare(labelB);
-      })
-      .map(([code, info]) => ({
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([code, count]) => ({
         code,
-        count: info.count,
-        mcapUsd: info.mcapUsd,
-        label: getCountryLabel(code),
+        count,
+        label: COUNTRY_NAMES[code] || code,
       }));
-  }, [rawItems, assetType]);
+  }, [snapshot]);
 
-  const categoryOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const item of rawItems) {
-      const cat = String(item.category || item.sector || '').trim();
-      if (cat) set.add(cat);
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [rawItems]);
+  const filteredAndSortedItems = useMemo(() => {
+    const list = snapshot?.rankings || [];
+    const q = search.trim().toLowerCase();
 
-  const filteredItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = rawItems.filter((item) => {
-      const typeNorm = String(item.asset_type || 'STOCK').toUpperCase();
-      if (assetType !== 'ALL' && typeNorm !== assetType) return false;
-
-      const countryNorm = String(item.country_code || '').trim().toUpperCase();
-      if (selectedCountry !== 'ALL' && countryNorm !== selectedCountry) return false;
-
-      const catNorm = String(item.category || item.sector || '').trim();
-      if (selectedCategory !== 'ALL' && catNorm !== selectedCategory) return false;
-
+    const filtered = list.filter((item) => {
+      if (assetFilter !== 'ALL' && item.asset_type !== assetFilter) {
+        return false;
+      }
+      if (country !== 'ALL') {
+        const itemCountry = String(item.country_code || '').trim().toUpperCase();
+        if (itemCountry !== country) return false;
+      }
+      if (!matchCategory(item, category)) {
+        return false;
+      }
       if (q) {
         const nameMatch = String(item.name || '').toLowerCase().includes(q);
         const tickerMatch = String(item.ticker || '').toLowerCase().includes(q);
-        const countryMatch = getCountryLabel(countryNorm).toLowerCase().includes(q);
-        if (!nameMatch && !tickerMatch && !countryMatch) return false;
+        if (!nameMatch && !tickerMatch) return false;
       }
       return true;
     });
 
-    const sorted = [...list];
-    if (sortBy === 'market_cap') {
-      sorted.sort(
-        (a, b) =>
-          (b.market_cap_usd ?? b.market_cap ?? 0) -
-          (a.market_cap_usd ?? a.market_cap ?? 0)
-      );
-    } else if (sortBy === 'price') {
-      sorted.sort(
-        (a, b) => (b.price_usd ?? b.price ?? 0) - (a.price_usd ?? a.price ?? 0)
-      );
-    } else if (sortBy === 'change') {
-      sorted.sort(
-        (a, b) =>
-          (b.change_pct ?? b.change_24h ?? 0) -
-          (a.change_pct ?? a.change_24h ?? 0)
+    if (rankBy === 'market_cap_usd') {
+      return [...filtered].sort(
+        (a, b) => Number(b.market_cap_usd || 0) - Number(a.market_cap_usd || 0)
       );
     }
-    return sorted;
-  }, [rawItems, assetType, selectedCountry, selectedCategory, sortBy, query]);
 
-  const filteredMcapUsd = useMemo(() => {
-    return filteredItems.reduce(
-      (acc, cur) => acc + Number(cur.market_cap_usd ?? cur.market_cap ?? 0),
+    return [...filtered].sort((a, b) => {
+      const av = a[rankBy];
+      const bv = b[rankBy];
+      const aValid = av !== null && av !== undefined && Number.isFinite(Number(av));
+      const bValid = bv !== null && bv !== undefined && Number.isFinite(Number(bv));
+      if (!aValid && !bValid) return 0;
+      if (!aValid) return 1;
+      if (!bValid) return -1;
+      return Number(bv) - Number(av);
+    });
+  }, [snapshot, assetFilter, country, category, search, rankBy]);
+
+  const totalMarketCapDisplay = useMemo(() => {
+    const sumUsd = filteredAndSortedItems.reduce(
+      (acc, cur) => acc + Number(cur.market_cap_usd || 0),
       0
     );
-  }, [filteredItems]);
+    return formatMoneyBil(sumUsd, currency, snapshot?.fx_rates);
+  }, [filteredAndSortedItems, currency, snapshot?.fx_rates]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [assetType, selectedCountry, selectedCategory, sortBy, query, pageSize]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
-  const pagedItems = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredItems.slice(start, start + pageSize);
-  }, [filteredItems, page, pageSize]);
-
-  const totalMcapUsd = useMemo(() => {
-    if (data?.total_market_cap_usd && data.total_market_cap_usd > 0) {
-      return data.total_market_cap_usd;
-    }
-    return rawItems.reduce(
-      (acc, cur) => acc + Number(cur.market_cap_usd ?? cur.market_cap ?? 0),
-      0
-    );
-  }, [data, rawItems]);
-
-  const activeScopeTitle = useMemo(() => {
-    if (selectedCountry !== 'ALL') {
-      return `${getCountryLabel(selectedCountry)} 시가총액 합계`;
-    }
-    if (assetType !== 'ALL') {
-      return `${assetType} 시가총액 합계`;
-    }
-    return '선택 범위 시가총액 합계';
-  }, [selectedCountry, assetType]);
+  const financialCoverageCount = useMemo(() => {
+    const keys: RankMetricKey[] = [
+      'revenue_usd',
+      'earnings_usd',
+      'pe_ratio',
+      'operating_margin',
+      'total_assets_usd',
+      'pb_ratio',
+    ];
+    return filteredAndSortedItems.filter((item) =>
+      keys.some((k) => item[k] !== null && item[k] !== undefined && Number.isFinite(Number(item[k])))
+    ).length;
+  }, [filteredAndSortedItems]);
 
   return (
-    <main className="min-h-screen bg-[#070b14] px-4 py-7 text-slate-100 md:px-8">
-      <div className="mx-auto max-w-6xl space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-5">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">
-              Global MarketCap Ranking
+    <main className="min-h-screen bg-slate-950 text-slate-100 px-4 py-6 md:px-8">
+      <div className="max-w-7xl mx-auto space-y-6">
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-4">
+          <div className="space-y-1">
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-white">
+              Global Market Cap Rankings
             </h1>
-            <p className="mt-1 text-xs text-slate-400">
-              기준일: {data?.date || '-'} · 전체 집계 자산 {rawItems.length.toLocaleString()}개 · 전체 합산 시가총액{' '}
-              {formatMarketCap(totalMcapUsd, displayCurrency, usdMultiplier)}
+            <p className="text-xs text-slate-400">
+              기준일: {snapshot?.date || '-'} · 총 자산:{' '}
+              {filteredAndSortedItems.length.toLocaleString('en-US')}개 · 재무데이터 보유:{' '}
+              {financialCoverageCount.toLocaleString('en-US')}개
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/fx"
-              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-indigo-300 transition hover:bg-slate-800"
-            >
-              환율 차트 (FX)
-            </Link>
-            <div className="flex rounded-lg border border-slate-800 bg-slate-900 p-0.5">
-              {(['USD', 'KRW', 'EUR', 'JPY', 'CNY'] as const).map((cur) => (
-                <button
-                  key={cur}
-                  type="button"
-                  onClick={() => setDisplayCurrency(cur)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    displayCurrency === cur
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {cur}
-                </button>
-              ))}
+          <div className="flex flex-col items-end gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex rounded-lg border border-slate-800 bg-slate-900 p-1">
+                {currencyButtons.map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setCurrency(code)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                      currency === code
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
+              <a
+                href="/fx"
+                className="rounded-lg border border-indigo-500/40 bg-indigo-950/50 px-3 py-1.5 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-900/60 hover:text-white"
+              >
+                환율차트
+              </a>
+            </div>
+
+            <div className="text-sm font-semibold text-indigo-300">
+              자산총액 합계: <span className="text-white">{totalMarketCapDisplay}</span>
             </div>
           </div>
         </header>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-2">
+        <section className="rounded-2xl border border-slate-800/90 bg-slate-900/50 p-4 space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
             {(
               [
                 ['ALL', '전체 자산'],
@@ -436,14 +542,11 @@ export default function HomePage() {
               <button
                 key={key}
                 type="button"
-                onClick={() => {
-                  setAssetType(key);
-                  setSelectedCountry('ALL');
-                }}
-                className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
-                  assetType === key
-                    ? 'bg-white text-slate-950'
-                    : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:bg-slate-800'
+                onClick={() => setAssetFilter(key)}
+                className={`rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+                  assetFilter === key
+                    ? 'bg-white text-slate-950 font-semibold'
+                    : 'border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
                 }`}
               >
                 {label}
@@ -451,246 +554,199 @@ export default function HomePage() {
             ))}
           </div>
 
-          <div className="flex items-center gap-2 rounded-lg border border-indigo-500/30 bg-indigo-950/30 px-3.5 py-2 text-xs">
-            <span className="text-slate-300">
-              {activeScopeTitle} ({filteredItems.length.toLocaleString()}개):
-            </span>
-            <span className="text-sm font-bold text-white">
-              {formatMarketCap(filteredMcapUsd, displayCurrency, usdMultiplier)}
-            </span>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <select
+              aria-label="By country"
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="ALL">By country</option>
+              {countryOptions.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label} ({c.count})
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="All Categories"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+            >
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Rank by"
+              value={rankBy}
+              onChange={(e) => setRankBy(e.target.value as RankMetricKey)}
+              className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+            >
+              {RANK_METRICS.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="종목명 또는 티커 검색..."
+              className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            />
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-          <select
-            aria-label="국가 선택"
-            value={selectedCountry}
-            onChange={(e) => setSelectedCountry(e.target.value)}
-            className="rounded-lg border border-slate-800 bg-slate-900/90 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-slate-600"
-          >
-            <option value="ALL">
-              All Countries ({rawItems.length.toLocaleString()} ·{' '}
-              {formatMarketCap(totalMcapUsd, displayCurrency, usdMultiplier)})
-            </option>
-            {countryOptions.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.label} ({c.count.toLocaleString()} ·{' '}
-                {formatMarketCap(c.mcapUsd, displayCurrency, usdMultiplier)})
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="카테고리 선택"
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="rounded-lg border border-slate-800 bg-slate-900/90 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-slate-600"
-          >
-            <option value="ALL">All Categories</option>
-            {categoryOptions.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="정렬 기준"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortMetric)}
-            className="rounded-lg border border-slate-800 bg-slate-900/90 px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-slate-600"
-          >
-            <option value="market_cap">Market Cap</option>
-            <option value="price">Price</option>
-            <option value="change">24H Change (%)</option>
-          </select>
-
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="종목명 또는 티커 검색..."
-            className="rounded-lg border border-slate-800 bg-slate-900/90 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-slate-600"
-          />
-        </div>
-
-        {loading && (
-          <div className="rounded-xl border border-slate-800/80 bg-slate-900/40 p-8 text-center text-sm text-slate-400">
-            랭킹 데이터를 불러오는 중입니다...
-          </div>
-        )}
+        </section>
 
         {errorMsg && (
-          <div className="rounded-xl border border-rose-900/60 bg-rose-950/30 p-6 text-sm text-rose-300">
+          <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 text-sm text-rose-300">
             {errorMsg}
           </div>
         )}
 
-        {!loading && !errorMsg && (
-          <>
-            <div className="overflow-x-auto rounded-xl border border-slate-800/80 bg-slate-900/40">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-800 text-xs text-slate-400">
-                    <th className="px-4 py-3.5 font-medium">#</th>
-                    <th className="px-4 py-3.5 font-medium">자산명</th>
-                    <th className="px-4 py-3.5 font-medium">국가</th>
-                    <th className="px-4 py-3.5 font-medium">주가</th>
-                    <th className="px-4 py-3.5 text-right font-medium">
-                      Market Cap ({displayCurrency})
-                    </th>
-                    <th className="px-4 py-3.5 text-right font-medium">24H</th>
-                    <th className="px-4 py-3.5 text-right font-medium">30D</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60">
-                  {pagedItems.map((item, idx) => {
-                    const rowRank = (page - 1) * pageSize + idx + 1;
-                    const priceUsd = item.price_usd ?? item.price ?? 0;
-                    const mcapUsd = item.market_cap_usd ?? item.market_cap ?? 0;
-                    const chg = item.change_pct ?? item.change_24h ?? 0;
-                    const typeSlug = String(item.asset_type || 'stock').toLowerCase();
-                    const spark = item.sparkline_30d || item.history_30d || [];
-
-                    return (
-                      <tr
-                        key={`${item.ticker}-${rowRank}`}
-                        className="transition hover:bg-slate-800/30"
+        <section className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/50">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-slate-800 text-xs text-slate-400">
+                <th className="py-3.5 px-4 w-14">#</th>
+                <th className="py-3.5 px-4">자산명</th>
+                <th className="py-3.5 px-4">국가</th>
+                <th className="py-3.5 px-4 text-right">주가</th>
+                <th className="py-3.5 px-4 text-right">
+                  {activeMetric.columnTitle}
+                  {activeMetric.kind === 'money' ? ` (${currency})` : ''}
+                </th>
+                {activeMetric.key !== 'market_cap_usd' && (
+                  <th className="py-3.5 px-4 text-right">Market Cap ({currency})</th>
+                )}
+                <th className="py-3.5 px-4 text-right">24H</th>
+                <th className="py-3.5 px-4 text-right">30D</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/70 text-sm">
+              {loading ? (
+                <tr>
+                  <td
+                    colSpan={activeMetric.key !== 'market_cap_usd' ? 8 : 7}
+                    className="py-10 text-center text-slate-400"
+                  >
+                    데이터를 불러오는 중입니다...
+                  </td>
+                </tr>
+              ) : filteredAndSortedItems.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={activeMetric.key !== 'market_cap_usd' ? 8 : 7}
+                    className="py-10 text-center text-slate-400"
+                  >
+                    조건에 맞는 자산이 없습니다.
+                  </td>
+                </tr>
+              ) : (
+                filteredAndSortedItems.slice(0, 200).map((item, idx) => {
+                  const pos = Number(item.change_pct || 0) >= 0;
+                  return (
+                    <tr
+                      key={`${item.asset_type}-${item.ticker}-${idx}`}
+                      className="hover:bg-slate-800/40 transition"
+                    >
+                      <td className="py-3.5 px-4 text-slate-400">{idx + 1}</td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-semibold text-white">{item.name}</div>
+                        <div className="text-xs text-slate-400">{item.ticker}</div>
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-300">
+                        {getCountryLabel(item.country_code)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right text-slate-200 tabular-nums">
+                        {formatPrice(item.price_usd, currency, snapshot?.fx_rates)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-semibold text-white tabular-nums">
+                        {formatMetricCell(item, activeMetric, currency, snapshot?.fx_rates)}
+                      </td>
+                      {activeMetric.key !== 'market_cap_usd' && (
+                        <td className="py-3.5 px-4 text-right text-slate-300 tabular-nums">
+                          {formatMoneyBil(
+                            item.market_cap_usd,
+                            currency,
+                            snapshot?.fx_rates
+                          )}
+                        </td>
+                      )}
+                      <td
+                        className={`py-3.5 px-4 text-right font-medium tabular-nums ${
+                          pos ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
                       >
-                        <td className="px-4 py-3.5 text-slate-400">{rowRank}</td>
-                        <td className="px-4 py-3.5">
-                          <Link
-                            href={`/asset/${typeSlug}/${encodeURIComponent(item.ticker)}`}
-                            className="group inline-block"
-                          >
-                            <div className="font-semibold text-white group-hover:text-indigo-400">
-                              {item.name}
-                            </div>
-                            <div className="text-xs text-slate-400">{item.ticker}</div>
-                          </Link>
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-300">
-                          {getCountryLabel(item.country_code)}
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-200">
-                          {formatPrice(priceUsd, displayCurrency, usdMultiplier)}
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-semibold text-white">
-                          {formatMarketCap(mcapUsd, displayCurrency, usdMultiplier)}
-                        </td>
-                        <td
-                          className={`px-4 py-3.5 text-right font-medium ${
-                            chg >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
+                        {pos ? '+' : ''}
+                        {Number(item.change_pct || 0).toFixed(2)}%
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <button
+                          type="button"
+                          title={`${item.name} (${item.ticker}) 전체 그래프 보기`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setChartModalTarget({
+                              ticker: item.ticker,
+                              name: item.name,
+                            });
+                          }}
+                          className="inline-flex items-center rounded-md px-1.5 py-1 transition hover:bg-slate-800 hover:ring-1 hover:ring-indigo-500/50 cursor-pointer"
                         >
-                          {chg >= 0 ? `+${chg.toFixed(2)}%` : `${chg.toFixed(2)}%`}
-                        </td>
-                        <td className="px-4 py-3.5 text-right">
-                          <button
-                            type="button"
-                            title={`${item.name} (${item.ticker}) 전체 그래프 보기`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setChartModalTarget({
-                                ticker: item.ticker,
-                                name: item.name,
-                              });
-                            }}
-                            className="inline-flex cursor-pointer items-center rounded-md px-1.5 py-1 transition hover:bg-slate-800 hover:ring-1 hover:ring-indigo-500/50"
-                          >
-                            <Sparkline points={spark} />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {pagedItems.length === 0 && (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
-                        조건에 맞는 자산이 없습니다.
+                          <Sparkline data={item.sparkline_30d || []} positive={pos} />
+                        </button>
                       </td>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-              <div>
-                총 {filteredItems.length.toLocaleString()}개 중{' '}
-                {filteredItems.length === 0 ? 0 : (page - 1) * pageSize + 1} -{' '}
-                {Math.min(page * pageSize, filteredItems.length)}개 표시
-              </div>
-              <div className="flex items-center gap-2">
-                <select
-                  aria-label="페이지당 표시 개수"
-                  value={pageSize}
-                  onChange={(e) => setPageSize(Number(e.target.value))}
-                  className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1 text-slate-200"
-                >
-                  <option value={100}>100개씩</option>
-                  <option value={200}>200개씩</option>
-                  <option value={500}>500개씩</option>
-                </select>
-                <button
-                  type="button"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="rounded-md border border-slate-800 bg-slate-900 px-3 py-1.5 text-slate-200 disabled:opacity-40"
-                >
-                  이전
-                </button>
-                <span>
-                  {page} / {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="rounded-md border border-slate-800 bg-slate-900 px-3 py-1.5 text-slate-200 disabled:opacity-40"
-                >
-                  다음
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-
-        {chartModalTarget && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-            onClick={() => setChartModalTarget(null)}
-          >
-            <div
-              className="w-full max-w-4xl rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <div>
-                  <span className="text-lg font-bold text-white">
-                    {chartModalTarget.name}
-                  </span>
-                  <span className="ml-2 text-xs font-semibold text-indigo-400">
-                    {chartModalTarget.ticker}
-                  </span>
-                  <span className="ml-2 text-xs text-slate-400">
-                    · 전체 추이 그래프
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setChartModalTarget(null)}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 hover:text-white"
-                >
-                  닫기 ✕
-                </button>
-              </div>
-
-              <HistoryChart2000 ticker={chartModalTarget.ticker} />
-            </div>
-          </div>
-        )}
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </section>
       </div>
+
+      {chartModalTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={() => setChartModalTarget(null)}
+        >
+          <div
+            className="w-full max-w-4xl rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div>
+                <span className="text-lg font-bold text-white">
+                  {chartModalTarget.name}
+                </span>
+                <span className="ml-2 text-xs font-semibold text-indigo-400">
+                  {chartModalTarget.ticker}
+                </span>
+                <span className="ml-2 text-xs text-slate-400">
+                  · 전체 추이 그래프
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChartModalTarget(null)}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 hover:text-white"
+              >
+                닫기 ✕
+              </button>
+            </div>
+
+            <HistoryChart2000 ticker={chartModalTarget.ticker} />
+          </div>
+        </div>
+      )}
     </main>
   );
 }
