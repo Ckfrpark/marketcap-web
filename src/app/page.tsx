@@ -33,8 +33,111 @@ const CURRENCY_SYMBOLS: Record<CurrencyCode, string> = {
   CNY: '¥',
 };
 
+const COUNTRY_NAMES: Record<string, string> = {
+  US: 'United States',
+  GB: 'United Kingdom',
+  UK: 'United Kingdom',
+  JP: 'Japan',
+  CN: 'China',
+  DE: 'Germany',
+  FR: 'France',
+  CA: 'Canada',
+  KR: 'South Korea',
+  IN: 'India',
+  AU: 'Australia',
+  CH: 'Switzerland',
+  NL: 'Netherlands',
+  SE: 'Sweden',
+  DK: 'Denmark',
+  NO: 'Norway',
+  IL: 'Israel',
+  SG: 'Singapore',
+  BM: 'Bermuda',
+  IE: 'Ireland',
+  MY: 'Malaysia',
+  ZA: 'South Africa',
+  CL: 'Chile',
+  TR: 'Turkey',
+  BR: 'Brazil',
+  AR: 'Argentina',
+  GR: 'Greece',
+  AT: 'Austria',
+  PL: 'Poland',
+  TW: 'Taiwan',
+  HK: 'Hong Kong',
+  SA: 'Saudi Arabia',
+  ID: 'Indonesia',
+  MX: 'Mexico',
+  ES: 'Spain',
+  IT: 'Italy',
+  KY: 'Cayman Islands',
+  AE: 'United Arab Emirates',
+  BE: 'Belgium',
+  FI: 'Finland',
+  TH: 'Thailand',
+  VN: 'Vietnam',
+  NZ: 'New Zealand',
+};
+
+const CATEGORY_RULES: { label: string; keywords: string[]; assetTypes?: string[] }[] = [
+  { label: 'ETF', keywords: ['etf', 'ishares', 'vanguard', 'spdr', 'invesco', 'qqq', 'spy'], assetTypes: ['ETF'] },
+  { label: 'Crypto', keywords: ['bitcoin', 'ethereum', 'crypto', 'coin', 'solana', 'ripple'], assetTypes: ['CRYPTO'] },
+  {
+    label: 'Semiconductors',
+    keywords: ['semiconductor', 'chip', 'nvidia', 'nvda', 'tsmc', 'tsm', 'broadcom', 'asml', 'amd', 'intel', 'micron', 'qualcomm', 'applied materials', 'lam research', 'arm'],
+  },
+  {
+    label: 'AI & Cloud',
+    keywords: ['ai', 'artificial intelligence', 'cloud', 'microsoft', 'msft', 'alphabet', 'googl', 'amazon', 'amzn', 'oracle', 'palantir', 'salesforce', 'servicenow', 'snowflake'],
+  },
+  {
+    label: 'Software',
+    keywords: ['software', 'saas', 'adobe', 'sap', 'intuit', 'servicenow', 'crowdstrike', 'datadog', 'atlassian', 'shopify', 'uber'],
+  },
+  {
+    label: 'Automakers',
+    keywords: ['auto', 'motor', 'motors', 'tesla', 'tsla', 'toyota', 'tm', 'byd', 'ferrari', 'porsche', 'volkswagen', 'bmw', 'mercedes', 'hyundai', 'general motors', 'ford', 'rivian'],
+  },
+  {
+    label: 'Banks',
+    keywords: ['bank', 'bancorp', 'jpmorgan', 'bank of america', 'wells fargo', 'citigroup', 'hsbc', 'icbc', 'mitsubishi ufj', 'sumitomo mitsui', 'ubs', 'barclays', 'bnp paribas'],
+  },
+  {
+    label: 'Pharmaceuticals',
+    keywords: ['pharma', 'pharmaceutical', 'biotech', 'lilly', 'novo nordisk', 'johnson & johnson', 'abbvie', 'merck', 'astrazeneca', 'novartis', 'roche', 'pfizer', 'sanofi'],
+  },
+  {
+    label: 'E-Commerce & Retail',
+    keywords: ['retail', 'store', 'walmart', 'costco', 'home depot', 'amazon', 'alibaba', 'pdd', 'jd.com', 'mercado libre', 'ikea', 'fast retailing', 'inditex'],
+  },
+  {
+    label: 'Oil & Gas',
+    keywords: ['oil', 'gas', 'energy', 'petroleum', 'exxon', 'chevron', 'shell', 'totalenergies', 'conocophillips', 'petrochina', 'sinopec', 'aramco', 'equinor'],
+  },
+];
+
+const CATEGORIES = ['All Categories', ...CATEGORY_RULES.map((r) => r.label)];
+
 const DEFAULT_R2_PUBLIC_URL =
   'https://pub-abab619513474306a997568b43202499.r2.dev';
+
+function getCountryLabel(code?: string | null): string {
+  const norm = String(code || '').trim().toUpperCase();
+  if (!norm) return 'Unknown';
+  return COUNTRY_NAMES[norm] || norm;
+}
+
+function matchCategory(item: RankingItem, selectedCategory: string): boolean {
+  if (!selectedCategory || selectedCategory === 'All Categories') return true;
+  const rule = CATEGORY_RULES.find((r) => r.label === selectedCategory);
+  if (!rule) return true;
+
+  const atype = String(item.asset_type || '').toUpperCase();
+  if (rule.assetTypes && rule.assetTypes.includes(atype)) return true;
+
+  const haystack = `${String(item.name || '')} ${String(item.ticker || '')}`.toLowerCase();
+  return rule.keywords.some((kw) => haystack.includes(kw));
+}
 
 function getR2BaseUrl(): string {
   const raw =
@@ -46,14 +149,11 @@ function getR2BaseUrl(): string {
 }
 
 function getLatestSnapshotUrl(): string {
-  const envBase = (process.env.NEXT_PUBLIC_R2_PUBLIC_URL || '').trim().replace(/\/$/, '');
-  const base = envBase || getR2BaseUrl();
-  return `${base}/snapshots/rankings/latest.json?t=${Date.now()}`;
+  return `${getR2BaseUrl()}/snapshots/rankings/latest.json?t=${Date.now()}`;
 }
 
 function getDateSnapshotUrl(dateStr: string): string {
-  const base = getR2BaseUrl();
-  return `${base}/snapshots/rankings/${encodeURIComponent(dateStr)}.json?t=${Date.now()}`;
+  return `${getR2BaseUrl()}/snapshots/rankings/${encodeURIComponent(dateStr)}.json?t=${Date.now()}`;
 }
 
 function getTodayUtcDate(): string {
@@ -109,15 +209,6 @@ function formatPrice(
   })}`;
 }
 
-function getCountryFlag(countryCode: string, assetType: string): string {
-  if (assetType === 'CRYPTO' || !countryCode || countryCode === 'GLOBAL') return '🌐';
-  const codePoints = countryCode
-    .toUpperCase()
-    .split('')
-    .map((char) => 127397 + char.charCodeAt(0));
-  return String.fromCodePoint(...codePoints);
-}
-
 function Sparkline({ data, positive }: { data?: number[]; positive: boolean }) {
   if (!data || data.length < 2) {
     return <span className="text-xs text-slate-400">-</span>;
@@ -139,13 +230,11 @@ function Sparkline({ data, positive }: { data?: number[]; positive: boolean }) {
     })
     .join(' ');
 
-  const strokeColor = positive ? '#10b981' : '#ef4444';
-
   return (
     <svg width={width} height={height} className="overflow-visible inline-block">
       <polyline
         fill="none"
-        stroke={strokeColor}
+        stroke={positive ? '#10b981' : '#ef4444'}
         strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -163,6 +252,8 @@ export default function HomePage() {
 
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const [assetFilter, setAssetFilter] = useState<'ALL' | 'STOCK' | 'ETF' | 'CRYPTO'>('ALL');
+  const [selectedCountry, setSelectedCountry] = useState<string>('ALL');
+  const [selectedCategory, setSelectedCategory] = useState<string>('All Categories');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [page, setPage] = useState<number>(1);
   const pageSize = 100;
@@ -204,27 +295,69 @@ export default function HomePage() {
     };
   }, [selectedDate]);
 
+  const rankings = snapshot?.rankings ?? [];
+  const fxRates = snapshot?.fx_rates || { USD: 1 };
+
+  // 국가별 종목 수 및 시가총액 합계 단일 집계
+  const countryOptions = useMemo(() => {
+    const map = new Map<string, { code: string; label: string; count: number; marketCapUsd: number }>();
+
+    for (const item of rankings) {
+      if (assetFilter !== 'ALL' && item.asset_type !== assetFilter) continue;
+      if (!matchCategory(item, selectedCategory)) continue;
+
+      const code = String(item.country_code || '').trim().toUpperCase();
+      if (!code || code === 'GLOBAL') continue;
+
+      const prev = map.get(code) || {
+        code,
+        label: getCountryLabel(code),
+        count: 0,
+        marketCapUsd: 0,
+      };
+      prev.count += 1;
+      prev.marketCapUsd += Number(item.market_cap_usd || 0);
+      map.set(code, prev);
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      if (b.marketCapUsd !== a.marketCapUsd) return b.marketCapUsd - a.marketCapUsd;
+      return a.label.localeCompare(b.label);
+    });
+  }, [rankings, assetFilter, selectedCategory]);
+
   const filteredRankings = useMemo(() => {
-    if (!snapshot?.rankings) return [];
     const q = searchQuery.trim().toLowerCase();
-    return snapshot.rankings.filter((item) => {
+    const targetCountry = String(selectedCountry || '').trim().toUpperCase();
+
+    return rankings.filter((item) => {
       if (assetFilter !== 'ALL' && item.asset_type !== assetFilter) return false;
+      if (!matchCategory(item, selectedCategory)) return false;
+
+      if (targetCountry && targetCountry !== 'ALL') {
+        const cCode = String(item.country_code || '').trim().toUpperCase();
+        if (cCode !== targetCountry) return false;
+      }
+
       if (!q) return true;
       return (
         String(item.ticker || '').toLowerCase().includes(q) ||
         String(item.name || '').toLowerCase().includes(q) ||
-        String(item.country_code || '').toLowerCase().includes(q)
+        getCountryLabel(item.country_code).toLowerCase().includes(q)
       );
     });
-  }, [snapshot, assetFilter, searchQuery]);
+  }, [rankings, assetFilter, selectedCategory, selectedCountry, searchQuery]);
+
+  const displayedMarketCapUsd = useMemo(() => {
+    return filteredRankings.reduce((acc, cur) => acc + Number(cur.market_cap_usd || 0), 0);
+  }, [filteredRankings]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRankings.length / pageSize));
   const paginatedRows = useMemo(() => {
     const start = (page - 1) * pageSize;
     return filteredRankings.slice(start, start + pageSize);
   }, [filteredRankings, page]);
-
-  const fxRates = snapshot?.fx_rates || { USD: 1 };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -276,19 +409,23 @@ export default function HomePage() {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="rounded-xl bg-slate-900 border border-slate-800 p-4">
-            <div className="text-xs text-slate-400">추적 자산 총 시가총액 ({currency})</div>
+            <div className="text-xs text-slate-400">
+              {selectedCountry !== 'ALL'
+                ? `${getCountryLabel(selectedCountry)} 합산 시가총액 (${currency})`
+                : `필터 적용 시가총액 합계 (${currency})`}
+            </div>
             <div className="text-2xl font-bold text-white mt-1">
               {snapshot
-                ? formatMarketCap(snapshot.total_market_cap_usd, currency, fxRates)
+                ? formatMarketCap(displayedMarketCapUsd, currency, fxRates)
                 : loading
                 ? '계산 중...'
                 : '-'}
             </div>
           </div>
           <div className="rounded-xl bg-slate-900 border border-slate-800 p-4">
-            <div className="text-xs text-slate-400">집계 자산 수</div>
+            <div className="text-xs text-slate-400">표시 자산 수</div>
             <div className="text-2xl font-bold text-white mt-1">
-              {snapshot ? `${snapshot.total_assets.toLocaleString()} 개` : '-'}
+              {snapshot ? `${filteredRankings.length.toLocaleString()} 개` : '-'}
             </div>
           </div>
           <div className="rounded-xl bg-slate-900 border border-slate-800 p-4">
@@ -299,32 +436,77 @@ export default function HomePage() {
           </div>
         </section>
 
-        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              { id: 'ALL', label: '전체 자산' },
-              { id: 'STOCK', label: '주식 (Stocks)' },
-              { id: 'ETF', label: 'ETF' },
-              { id: 'CRYPTO', label: '암호화폐 (Crypto)' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => {
-                  setAssetFilter(tab.id as typeof assetFilter);
-                  setPage(1);
-                }}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition ${
-                  assetFilter === tab.id
-                    ? 'bg-slate-100 text-slate-900 border-slate-100'
-                    : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+        <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: 'ALL', label: '전체 자산' },
+                { id: 'STOCK', label: '주식 (Stocks)' },
+                { id: 'ETF', label: 'ETF' },
+                { id: 'CRYPTO', label: '암호화폐 (Crypto)' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => {
+                    setAssetFilter(tab.id as typeof assetFilter);
+                    setSelectedCountry('ALL');
+                    setPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                    assetFilter === tab.id
+                      ? 'bg-slate-100 text-slate-900 border-slate-100'
+                      : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <select
+              aria-label="By country"
+              value={selectedCountry}
+              onChange={(e) => {
+                setSelectedCountry(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs font-medium text-white focus:outline-none focus:border-indigo-500"
+            >
+              <option value="ALL">
+                By country ({rankings.length.toLocaleString()} ·{' '}
+                {formatMarketCap(
+                  rankings.reduce((acc, cur) => acc + Number(cur.market_cap_usd || 0), 0),
+                  currency,
+                  fxRates
+                )}
+                )
+              </option>
+              {countryOptions.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label} ({c.count.toLocaleString()} ·{' '}
+                  {formatMarketCap(c.marketCapUsd, currency, fxRates)})
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="By category"
+              value={selectedCategory}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs font-medium text-white focus:outline-none focus:border-indigo-500"
+            >
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="relative w-full sm:w-72">
+          <div className="relative w-full lg:w-72">
             <input
               type="text"
               value={searchQuery}
@@ -337,7 +519,10 @@ export default function HomePage() {
             />
             {searchQuery && (
               <button
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setPage(1);
+                }}
                 className="absolute right-2.5 top-2 text-xs text-slate-400 hover:text-white"
               >
                 ✕
@@ -376,16 +561,17 @@ export default function HomePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70 text-sm">
-                  {paginatedRows.map((item) => {
+                  {paginatedRows.map((item, idx) => {
                     const chg = Number(item.change_pct || 0);
                     const isPos = chg >= 0;
+                    const displayRank = (page - 1) * pageSize + idx + 1;
                     return (
                       <tr
-                        key={`${item.asset_type}-${item.ticker}-${item.rank}`}
+                        key={`${item.asset_type}-${item.ticker}-${displayRank}`}
                         className="hover:bg-slate-800/40 transition-colors"
                       >
                         <td className="py-3.5 px-4 text-center font-semibold text-slate-300">
-                          {item.rank}
+                          {displayRank}
                         </td>
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3">
@@ -440,10 +626,7 @@ export default function HomePage() {
                           {isPos ? `+${chg.toFixed(2)}%` : `${chg.toFixed(2)}%`}
                         </td>
                         <td className="py-3.5 px-4 text-center text-xs text-slate-300 hidden md:table-cell">
-                          <span className="mr-1">
-                            {getCountryFlag(item.country_code, item.asset_type)}
-                          </span>
-                          {item.country_code}
+                          {getCountryLabel(item.country_code)}
                         </td>
                         <td className="py-3.5 px-4 text-right hidden sm:table-cell">
                           <Sparkline data={item.sparkline_30d} positive={isPos} />
