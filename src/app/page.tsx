@@ -66,8 +66,8 @@ interface RankMetricConfig {
 
 const RANK_METRICS: RankMetricConfig[] = [
   { key: 'market_cap_usd', label: 'Rank by: Market Cap', shortLabel: 'Market Cap', kind: 'money' },
-  { key: 'earnings_usd', label: 'Rank by: Earnings (TTM)', shortLabel: 'Earnings', kind: 'money' },
-  { key: 'revenue_usd', label: 'Rank by: Revenue (TTM)', shortLabel: 'Revenue', kind: 'money' },
+  { key: 'earnings_usd', label: 'Rank by: Earnings', shortLabel: 'Earnings', kind: 'money' },
+  { key: 'revenue_usd', label: 'Rank by: Revenue', shortLabel: 'Revenue', kind: 'money' },
   { key: 'pe_ratio', label: 'Rank by: P/E Ratio', shortLabel: 'P/E', kind: 'ratio' },
   { key: 'pb_ratio', label: 'Rank by: P/B Ratio', shortLabel: 'P/B', kind: 'ratio' },
   { key: 'dividend_yield', label: 'Rank by: Dividend Yield (%)', shortLabel: 'Dividend %', kind: 'percent' },
@@ -200,47 +200,26 @@ function convertUsdToCurrency(
 
 function formatMoneyMetric(
   amountUsd: number | null | undefined,
-  currency: CurrencyCode,
-  fxRates: Record<string, number> | undefined
+  _currency?: CurrencyCode,
+  _fxRates?: Record<string, number> | undefined
 ): string {
   if (amountUsd === null || amountUsd === undefined) return '-';
   const num = Number(amountUsd);
   if (!Number.isFinite(num)) return '-';
 
-  const converted = convertUsdToCurrency(num, currency, fxRates);
-  const sign = converted < 0 ? '-' : '';
-  const absVal = Math.abs(converted);
+  const sign = num < 0 ? '-' : '';
+  const absBil = Math.abs(num) / 1e9;
+  const oneDecimal = Math.round(absBil * 10) / 10;
 
-  if (currency === 'KRW') {
-    const jo = absVal / 1_000_000_000_000;
-    if (jo >= 1) {
-      return `${sign}₩${jo.toLocaleString('ko-KR', {
-        minimumFractionDigits: 1,
-        maximumFractionDigits: 1,
-      })}조`;
-    }
-    const eok = absVal / 100_000_000;
-    return `${sign}₩${Math.round(eok).toLocaleString('ko-KR')}억`;
+  if (oneDecimal >= 10) {
+    const roundedInt = Math.round(absBil);
+    return `${sign}USD ${roundedInt.toLocaleString('en-US')} bil`;
   }
 
-  const bil = absVal / 1e9;
-  if (bil >= 1000) {
-    return `${sign}$${(bil / 1000).toFixed(2)} tril`;
-  }
-  if (bil >= 10) {
-    return `${sign}$${Math.round(bil).toLocaleString('en-US')} bil`;
-  }
-  if (bil >= 0.1) {
-    return `${sign}$${bil.toLocaleString('en-US', {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    })} bil`;
-  }
-  const mil = absVal / 1e6;
-  return `${sign}$${mil.toLocaleString('en-US', {
+  return `${sign}USD ${oneDecimal.toLocaleString('en-US', {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
-  })} mil`;
+  })} bil`;
 }
 
 function formatPrice(
@@ -466,8 +445,8 @@ export default function HomePage() {
       (acc, cur) => acc + Number(cur.market_cap_usd || 0),
       0
     );
-    return formatMoneyMetric(sumUsd, currency, snapshot?.fx_rates);
-  }, [filteredAndSortedItems, currency, snapshot?.fx_rates]);
+    return formatMoneyMetric(sumUsd, 'USD', snapshot?.fx_rates);
+  }, [filteredAndSortedItems, snapshot?.fx_rates]);
 
   const totalPages = Math.max(1, Math.ceil(filteredAndSortedItems.length / pageSize));
   const paginatedRows = useMemo(() => {
@@ -534,7 +513,7 @@ export default function HomePage() {
 
         <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-            <p className="text-xs text-slate-400">필터 적용 시가총액 합계 ({currency})</p>
+            <p className="text-xs text-slate-400">필터 적용 시가총액 합계 (USD)</p>
             <p className="mt-2 text-2xl md:text-3xl font-bold text-white">
               {totalMarketCapDisplay}
             </p>
@@ -598,7 +577,7 @@ export default function HomePage() {
                     (acc, cur) => acc + Number(cur.market_cap_usd || 0),
                     0
                   ),
-                  currency,
+                  'USD',
                   snapshot?.fx_rates
                 )}
                 )
@@ -606,7 +585,7 @@ export default function HomePage() {
               {countryOptions.map((c) => (
                 <option key={c.code} value={c.code}>
                   {c.label} ({c.count.toLocaleString('en-US')} ·{' '}
-                  {formatMoneyMetric(c.mcapUsd, currency, snapshot?.fx_rates)})
+                  {formatMoneyMetric(c.mcapUsd, 'USD', snapshot?.fx_rates)})
                 </option>
               ))}
             </select>
@@ -670,7 +649,7 @@ export default function HomePage() {
               <tr className="border-b border-slate-800 text-[11px] uppercase text-slate-400">
                 <th className="py-3.5 px-4 w-14">#</th>
                 <th className="py-3.5 px-4">자산명 / 티커</th>
-                <th className="py-3.5 px-4 text-right">시가총액 ({currency})</th>
+                <th className="py-3.5 px-4 text-right">시가총액 (USD)</th>
                 {rankBy !== 'market_cap_usd' && (
                   <th className="py-3.5 px-4 text-right text-indigo-300">
                     {activeMetric.shortLabel}
@@ -740,11 +719,11 @@ export default function HomePage() {
                         </div>
                       </td>
                       <td className="py-3.5 px-4 text-right font-semibold text-white tabular-nums">
-                        {formatMoneyMetric(item.market_cap_usd, currency, snapshot?.fx_rates)}
+                        {formatMoneyMetric(item.market_cap_usd, 'USD', snapshot?.fx_rates)}
                       </td>
                       {rankBy !== 'market_cap_usd' && (
                         <td className="py-3.5 px-4 text-right font-semibold text-indigo-300 tabular-nums">
-                          {formatMetricCell(item, activeMetric, currency, snapshot?.fx_rates)}
+                          {formatMetricCell(item, activeMetric, 'USD', snapshot?.fx_rates)}
                         </td>
                       )}
                       <td className="py-3.5 px-4 text-right text-slate-200 tabular-nums">
